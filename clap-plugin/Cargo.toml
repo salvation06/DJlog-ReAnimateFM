@@ -1,0 +1,21 @@
+[package]
+name = "reanimate-capture"
+version = "1.0.0"
+edition = "2021"
+description = "ReAnimate FM CLAP plugin — captures Behringer Xenyx Q802USB audio from transit DAW and streams to named pipe"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+name = "reanimate_capture"
+
+[dependencies]
+clap-sys = "0.3"
+heapless = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

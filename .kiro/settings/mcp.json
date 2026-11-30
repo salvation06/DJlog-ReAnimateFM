@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "reanimatefm": {
+      "command": "node",
+      "args": ["./mcp-server/dist/index.js"],
+      "env": {
+        "REANIMATEFM_MODE": "simulate"
+      },
+      "description": "ReAnimate FM — Behringer Xenyx Q802USB to ACE-Step 1.5 AI music generation MCP server"
+    },
+    "filesystem": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "C:\\Users\\18325\\Documents\\DJlog-ReAnimateFM\\docs",
+        "C:\\Users\\18325\\Documents\\DJlog-ReAnimateFM\\output"
+      ],
+      "description": "Exposes hardware docs and output artifacts to Kiro agents"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+# Node
+node_modules/
+dist/
+*.js.map
+.env
+.env.local
+.env.*.local
+
+# Rust / Cargo
+target/
+Cargo.lock
+
+# Audio output artifacts
+output/*.mp3
+output/*.wav
+output/*.aac
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/settings.json
+*.suo
+*.user
+
+# Logs
+*.log
+logs/
+
+# NEVER ignore .kiro - required for Kiroween submission
+# .kiro is intentionally NOT listed here
