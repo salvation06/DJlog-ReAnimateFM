@@ -1,0 +1,2 @@
+Cloning into 'C:\Users\18325\Documents\DJlog-ReAnimateFM\acestep'...
+Updating files:  89% (1090/1222)Updating files:  90% (1100/1222)Updating files:  91% (1113/1222)Updating files:  92% (1125/1222)Updating files:  93% (1137/1222)Updating files:  94% (1149/1222)Updating files:  95% (1161/1222)Updating files:  96% (1174/1222)Updating files:  97% (1186/1222)Updating files:  98% (1198/1222)Updating files:  99% (1210/1222)Updating files: 100% (1222/1222)Updating files: 100% (1222/1222), done.

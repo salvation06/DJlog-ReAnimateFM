@@ -1,0 +1,6 @@
+
+C:\Users\18325\Documents\YelpStreet\yelpstreetv2>cd /d C:\Users\18325\Documents\DJlog-ReAnimateFM\mcp-server 
+
+C:\Users\18325\Documents\DJlog-ReAnimateFM\mcp-server>node_modules\.bin\tsc --noEmit   2>&1  && echo TSC_PASS   || echo TSC_FAIL 
+src/server.ts(42,3): error TS2589: Type instantiation is excessively deep and possibly infinite.
+TSC_FAIL

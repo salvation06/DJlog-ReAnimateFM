@@ -30,3 +30,13 @@ logs/
 
 # NEVER ignore .kiro - required for Kiroween submission
 # .kiro is intentionally NOT listed here
+
+# ACE-Step model weights and venv (too large for git)
+ace-step/.venv/
+acestep/.venv/
+acestep/models/
+*.7z
+*.safetensors
+*.ckpt
+*.pth
+
