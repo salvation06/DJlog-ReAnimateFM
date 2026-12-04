@@ -1,8 +1,32 @@
+<p align="center">
+  <img src="docs/media/reanimate-fm-logo.png" alt="ReAnimate FM — Analog Soul · AI Voice" width="300">
+</p>
+
 # DJlog — ReAnimate FM
 
 > **Kiroween 2026 — Resurrection Category** · Apache 2.0
 
 ReAnimate FM brings an analog mixer back to life as an AI instrument. Live audio from a **Behringer Xenyx Q802USB** is captured, analyzed for tempo, pitch, level and EQ balance, and cut into a bar-aligned loop (16 s by default). **ACE-Step 1.5**, a local open-source music model, generates an AI layer from that loop. The layer is beat-locked and **mixed over your original audio**; it doesn't replace it. You get a full song MP3 plus the original and AI stems as WAVs. Everything is driven from **Kiro IDE** through a custom **MCP server**, with a live **Rust egui + wgpu dashboard**.
+
+## Watch and listen
+
+![ReAnimate FM live visualizer: audio meters, waveform, EQ bands and animated vinyl](docs/media/reanimate-fm-live.gif)
+
+Recorded from the running **ReAnimate FM — Live Visualizer** with live audio input. The GIF is silent; listen to the recordings below.
+
+| Original analog loop | Finished mix: original + AI layer |
+|---|---|
+| [▶ Play original loop](https://salvation06.github.io/DJlog-ReAnimateFM/#original) | [▶ Play finished mix](https://salvation06.github.io/DJlog-ReAnimateFM/#mix) |
+| [MP3](docs/media/reanimate-fm-original-loop.mp3) · [Original WAV](docs/media/reanimate-fm-original-loop.wav) | [MP3](docs/media/reanimate-fm-finished-mix.mp3) |
+
+The play buttons open the demo player with native audio controls. These are two versions of the same recording, so you can compare the captured loop with the layered result.
+
+<details>
+<summary>Hackathon project artwork</summary>
+
+![ReAnimate FM — Live loops. AI layers. — Kiroween 2026](docs/media/reanimate-fm-devpost-thumbnail.png)
+
+</details>
 
 ## Signal flow
 
