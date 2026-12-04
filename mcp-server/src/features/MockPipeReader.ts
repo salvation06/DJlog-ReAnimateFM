@@ -1,41 +1,75 @@
 import type { PipeReader, PipeMessage } from './PipeReader.js';
 import type { PcmFrame } from '../types/audio.js';
 
-/** Generates a deterministic 440 Hz sine tone at 48kHz stereo for simulate mode. */
+const SAMPLE_RATE = 48000;
+const FRAME_SIZE = 512; // stereo frame pairs per message (≈10.7 ms)
+
+/**
+ * Simulate-mode audio source. Produces a deterministic, wall-clock-paced
+ * 48 kHz stereo test signal: a 440 Hz (A4) tone, a 120 BPM kick drum and
+ * off-beat hi-hats — enough structure for the real feature extractor to
+ * detect tempo, pitch and band energy without any hardware.
+ */
 export class MockPipeReader implements PipeReader {
   private _isConnected = false;
   private sequenceId = 0;
-  private phaseLeft = 0;
-  private phaseRight = 0;
-  private readonly freq = 440;
-  private readonly sampleRate = 48000;
-  private readonly amplitude = 16000;
+  private sampleIndex = 0;
+  private startedAt = 0;
+  private noiseSeed = 0x1234567;
+
+  constructor(private readonly bpm = 120) {}
 
   get isConnected(): boolean { return this._isConnected; }
 
   async connect(): Promise<void> {
     this._isConnected = true;
-    console.log('[MockPipeReader] Simulate mode active — generating 440 Hz sine tone');
+    this.startedAt = Date.now();
+    this.sequenceId = 0;
+    this.sampleIndex = 0;
+    console.error(`[MockPipeReader] Simulate mode — synthetic ${this.bpm} BPM test signal (A4 tone + kick + hats)`);
   }
 
   async readFrame(): Promise<PipeMessage | null> {
     if (!this._isConnected) return null;
-    await new Promise((r) => setTimeout(r, 10)); // ~100fps
-    return this.generateSineFrame();
+    const dueSamples = ((Date.now() - this.startedAt) * SAMPLE_RATE) / 1000;
+    // If we fell far behind (e.g. event loop stalled), skip ahead instead of bursting.
+    if (dueSamples - this.sampleIndex > SAMPLE_RATE) this.sampleIndex = Math.floor(dueSamples) - FRAME_SIZE;
+    if (this.sampleIndex + FRAME_SIZE > dueSamples) {
+      const waitMs = ((this.sampleIndex + FRAME_SIZE - dueSamples) * 1000) / SAMPLE_RATE;
+      await new Promise((r) => setTimeout(r, Math.max(1, Math.ceil(waitMs))));
+      if (!this._isConnected) return null;
+    }
+    return this.generateFrame();
   }
 
-  private generateSineFrame(): PcmFrame {
-    const FRAME_SIZE = 512;
+  private noise(): number {
+    // LCG → deterministic white noise in [-1, 1]
+    this.noiseSeed = (Math.imul(this.noiseSeed, 1664525) + 1013904223) >>> 0;
+    return this.noiseSeed / 0x7fffffff - 1;
+  }
+
+  private generateFrame(): PcmFrame {
     const samples = new Int16Array(FRAME_SIZE * 2);
-    const step = (2 * Math.PI * this.freq) / this.sampleRate;
+    const beatLen = (60 / this.bpm) * SAMPLE_RATE;
     for (let i = 0; i < FRAME_SIZE; i++) {
-      samples[i * 2] = Math.round(Math.sin(this.phaseLeft) * this.amplitude);
-      samples[i * 2 + 1] = Math.round(Math.sin(this.phaseRight + 0.1) * this.amplitude);
-      this.phaseLeft += step;
-      this.phaseRight += step;
+      const n = this.sampleIndex + i;
+      const t = n / SAMPLE_RATE;
+      const posInBeat = n % beatLen;
+      const tb = posInBeat / SAMPLE_RATE;
+      // Kick: pitch-swept sine with fast decay at every beat.
+      const kick = Math.sin(2 * Math.PI * (50 + 90 * Math.exp(-tb * 30)) * tb) * Math.exp(-tb * 9);
+      // Hat: short noise burst on the off-beat.
+      const offPos = (posInBeat - beatLen / 2 + beatLen) % beatLen;
+      const hat = offPos < 0.04 * SAMPLE_RATE ? this.noise() * Math.exp(-(offPos / SAMPLE_RATE) * 120) : 0;
+      // Tone: A4 with slight stereo detune.
+      const toneL = Math.sin(2 * Math.PI * 440 * t);
+      const toneR = Math.sin(2 * Math.PI * 440 * t + 0.1);
+      const l = 0.45 * kick + 0.12 * hat + 0.22 * toneL;
+      const r = 0.45 * kick + 0.12 * hat + 0.22 * toneR;
+      samples[i * 2] = Math.round(Math.max(-1, Math.min(1, l)) * 32767);
+      samples[i * 2 + 1] = Math.round(Math.max(-1, Math.min(1, r)) * 32767);
     }
-    if (this.phaseLeft > 2 * Math.PI) this.phaseLeft -= 2 * Math.PI;
-    if (this.phaseRight > 2 * Math.PI) this.phaseRight -= 2 * Math.PI;
+    this.sampleIndex += FRAME_SIZE;
     return { samples, timestampMs: Date.now(), sequenceId: this.sequenceId++ };
   }
 

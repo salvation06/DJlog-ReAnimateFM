@@ -1,15 +1,14 @@
 import type { PipelineManager } from '../process/PipelineManager.js';
-import type { ArtifactStore } from '../output/ArtifactStore.js';
-import type { SongGenerationAdapter } from '../adapters/SongGenerationAdapter.js';
 
-export async function handleStart(
-  pipeline: PipelineManager,
-  store: ArtifactStore,
-  adapter: SongGenerationAdapter,
-): Promise<object> {
-  await adapter.connect();
-  await store.init();
-  // Start non-blocking — return queued status immediately
-  pipeline.start().catch((err) => console.error('[Start] Pipeline error:', err));
-  return { status: 'queued', message: 'Pipeline started. Use reanimatefm/status to poll.' };
+export async function handleStart(pipeline: PipelineManager): Promise<object> {
+  try {
+    const artifact = await pipeline.requestGeneration();
+    return {
+      jobId: artifact.jobId,
+      status: artifact.status,
+      message: 'Capturing the loop (CAPTURE_SECONDS, default 16 s + 2 s margin), then generating an AI layer that is mixed over it. Poll reanimatefm_status with this jobId.',
+    };
+  } catch (err) {
+    return { error: (err as Error).message };
+  }
 }

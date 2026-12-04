@@ -8,8 +8,10 @@
 //!   • Job status panel (queued / generating / ready)
 //!   • MP3 artifact list
 //!
-//! Receives live VisualizerFrame data from the MCP server over HTTP SSE
-//! at http://localhost:3722/visualizer/stream
+//! Polls the MCP server's local HTTP feed (default http://127.0.0.1:3722,
+//! override with REANIMATEFM_VIZ_URL): GET /visualizer/latest every 100 ms,
+//! GET /visualizer/artifacts every second; Generate/Stop buttons POST to
+//! /control/start and /control/stop.
 
 mod audio;
 mod ipc;

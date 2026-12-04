@@ -81,7 +81,7 @@ transit DAW     CLAP Plugin        Named Pipe       MCP Server         ACE-Step 
      │               │                  │                │◀─{ completed }─────│
      │               │                  │   FfmpegMp3Encoder.encode()        │
      │               │                  │   ArtifactStore.update(ready)      │
-MCP Client◀──────────────────────── reanimatefm/status ──│                   │
+MCP Client◀──────────────────────── reanimatefm_status ──│                   │
 Rust Visualizer◀─────────────────── GET /visualizer/latest                   │
 ```
 
@@ -181,8 +181,8 @@ GET /visualizer/artifacts
 
 | Tool | Input | Output |
 |---|---|---|
-| `reanimatefm/start` | `{}` | `AudioTrackArtifact` (status: queued) |
-| `reanimatefm/stop` | `{}` | `{ stopped: boolean }` |
-| `reanimatefm/status` | `{ jobId: string }` | `AudioTrackArtifact` |
-| `reanimatefm/list` | `{ limit?: number }` | `{ artifacts: AudioTrackArtifact[] }` |
-| `reanimatefm/download` | `{ jobId: string }` | `{ jobId, mp3Base64, filename, sizeBytes }` |
+| `reanimatefm_start` | `{}` | `AudioTrackArtifact` (status: queued) |
+| `reanimatefm_stop` | `{}` | `{ stopped: boolean }` |
+| `reanimatefm_status` | `{ jobId: string }` | `AudioTrackArtifact` |
+| `reanimatefm_list` | `{ limit?: number }` | `{ artifacts: AudioTrackArtifact[] }` |
+| `reanimatefm_download` | `{ jobId: string }` | `{ jobId, mp3Base64, filename, sizeBytes }` |

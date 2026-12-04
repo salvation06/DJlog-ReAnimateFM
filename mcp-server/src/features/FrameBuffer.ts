@@ -13,8 +13,10 @@ export class FrameBuffer {
   append(frame: PcmFrame): void {
     this.frames.push(frame);
     this.totalSamples += frame.samples.length;
-    // Drop oldest frames when over capacity
-    while (this.totalSamples > this.maxSamples && this.frames.length > 0) {
+    // Drop oldest frames only while the rest still fills capacity. (Evicting whenever
+    // total > max never reaches "full" when capacity isn't a whole number of frames,
+    // e.g. 18 s = 1687.5 frames of 1024 samples, so the capture never completed.)
+    while (this.frames.length > 1 && this.totalSamples - this.frames[0]!.samples.length >= this.maxSamples) {
       const dropped = this.frames.shift()!;
       this.totalSamples -= dropped.samples.length;
     }
@@ -45,5 +47,7 @@ export class FrameBuffer {
   }
 
   get sampleCount(): number { return this.totalSamples; }
+  /** Interleaved sample capacity (seconds × rate × 2). */
+  get capacity(): number { return this.maxSamples; }
   get frameCount(): number { return this.frames.length; }
 }

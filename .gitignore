@@ -40,3 +40,7 @@ acestep/models/
 *.ckpt
 *.pth
 
+
+# Generated songs and stems (personal recordings; folder kept via .gitkeep)
+output/artifacts/
+gitlog.txt

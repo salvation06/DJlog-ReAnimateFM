@@ -50,11 +50,11 @@ Method bodies in real implementations use `todo!()` (Rust) or `throw new Error('
 
 ## Phase 6 — MCP Server Surface
 
-- [ ] **T6.1** Register `reanimatefm/start` tool
-- [ ] **T6.2** Register `reanimatefm/stop` tool
-- [ ] **T6.3** Register `reanimatefm/status` tool
-- [ ] **T6.4** Register `reanimatefm/list` tool
-- [ ] **T6.5** Register `reanimatefm/download` tool
+- [ ] **T6.1** Register `reanimatefm_start` tool
+- [ ] **T6.2** Register `reanimatefm_stop` tool
+- [ ] **T6.3** Register `reanimatefm_status` tool
+- [ ] **T6.4** Register `reanimatefm_list` tool
+- [ ] **T6.5** Register `reanimatefm_download` tool
 - [ ] **T6.6** Add `/visualizer/latest` and `/visualizer/artifacts` HTTP endpoints for the Rust visualizer
 
 ## Phase 7 — Rust Visualizer (egui + wgpu)

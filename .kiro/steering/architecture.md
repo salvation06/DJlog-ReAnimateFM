@@ -17,13 +17,14 @@ Kiro must never mix concerns across these three layers. Each layer communicates 
 
 **Outputs (to Tier 2 only, via named pipe `\\.\pipe\reanimatefm`):**
 - Binary PCM frames: 16-bit signed integer, 48kHz, stereo, 512-sample chunks
-- JSON control events: knob/EQ state changes encoded as `ControlEvent` structs
+- JSON control events: `ControlEvent` structs (PascalCase `kind`, `timestampMs`). Note: the Q802USB is analog and does not report knob/EQ state over USB, so these come only from future hardware or manual input
 
 **Constraints:**
 - No audio processing, feature extraction, or business logic in this tier
 - No direct HTTP calls
 - Must operate in ASIO callback context — zero heap allocation in the hot path
-- Fallback: when hardware is disconnected, write mock PCM silence + mock control events to the same pipe interface
+- Fallback: `reanimate-feed --mock` streams a synthetic 120 BPM test signal through the same pipe; the MCP server's simulate mode bypasses the pipe entirely
+- Pipe roles: the Node MCP server is the named-pipe SERVER (creates and listens); the plugin / feed is the CLIENT and reconnects every 500 ms
 
 **Key types (Rust):**
 ```rust
@@ -147,13 +148,13 @@ The Node.js server exposes these MCP tools:
 
 | Tool name | Description |
 |---|---|
-| `reanimatefm/start` | Begin capturing from the named pipe and start the job pipeline |
-| `reanimatefm/stop` | Halt capture, finish any in-flight generation |
-| `reanimatefm/status` | Return current `AudioTrackArtifact` for active job |
-| `reanimatefm/list` | List all completed artifacts |
-| `reanimatefm/download` | Return base64 MP3 for a given jobId |
+| `reanimatefm_start` | Begin capturing from the named pipe and start the job pipeline |
+| `reanimatefm_stop` | Halt capture, finish any in-flight generation |
+| `reanimatefm_status` | Return current `AudioTrackArtifact` for active job |
+| `reanimatefm_list` | List all completed artifacts |
+| `reanimatefm_download` | Return base64 MP3 for a given jobId |
 
-Transport: **stdio** (default for Kiro IDE) with optional **SSE** on `localhost:3721` for the UI dashboard.
+Transport: **stdio** for MCP (Kiro IDE). The visualizer uses a separate local HTTP feed on `127.0.0.1:3722` (`/visualizer/latest`, `/visualizer/artifacts`, `POST /control/start|stop`). All server logging goes to stderr; stdout is reserved for JSON-RPC.
 
 ---
 
@@ -161,7 +162,7 @@ Transport: **stdio** (default for Kiro IDE) with optional **SSE** on `localhost:
 
 | Component | Choice | Reason |
 |---|---|---|
-| DAW | transit (Rust, Apache 2.0) | Only option with native ASIO + VST3/CLAP on Windows |
+| DAW | transit (Rust, Apache 2.0), or any CLAP host | Open-source Rust host with ASIO + CLAP; REAPER and Bitwig also work. `reanimate-feed.exe` (WASAPI via cpal) removes the DAW dependency entirely |
 | Plugin format | CLAP | Rust-native via `clap-sys` crate, no C++ wrapper needed |
 | Pipe transport | Windows named pipe | Zero-copy, synchronous, works across processes on same host |
 | MCP server | Node.js / TypeScript | MCP SDK is TypeScript-first; `@modelcontextprotocol/sdk` |

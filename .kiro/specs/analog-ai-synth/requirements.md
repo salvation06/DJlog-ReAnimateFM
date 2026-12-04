@@ -30,7 +30,7 @@ ReAnimate FM is an MCP streaming server that accepts live analog audio from a Be
 **THEN** the server must parse it and update the in-memory `MixerState` for the next `AnalogSignalFrame`.
 
 ### FR-4 — Feature Extraction
-**WHEN** the 4-second buffer reaches capacity OR `reanimatefm/start` is called  
+**WHEN** the 4-second buffer reaches capacity OR `reanimatefm_start` is called  
 **THEN** `RealFeatureExtractor` must produce an `AnalogSignalFrame` with:
 - `rmsDb` ∈ [-96.0, 0.0] (dBFS)
 - `bpmEstimate` ∈ [60, 200] or 0 if undetectable
@@ -60,7 +60,7 @@ AND poll every 5 seconds, timeout at 10 minutes.
 **THEN** `FfmpegMp3Encoder` must encode the audio to 320kbps stereo MP3 at `output/artifacts/{jobId}.mp3`.
 
 ### FR-8 — MCP Tool Surface
-Five tools exposed: `reanimatefm/start`, `reanimatefm/stop`, `reanimatefm/status`, `reanimatefm/list`, `reanimatefm/download`.
+Five tools exposed: `reanimatefm_start`, `reanimatefm_stop`, `reanimatefm_status`, `reanimatefm_list`, `reanimatefm_download`.
 
 ### FR-9 — Visualizer Data Endpoints
 **WHEN** the Rust visualizer polls `GET /visualizer/latest`  

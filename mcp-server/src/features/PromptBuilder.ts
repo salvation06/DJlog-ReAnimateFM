@@ -3,7 +3,9 @@ import type { AnalogSignalFrame } from '../types/audio.js';
 import type { SongGenerationPrompt } from '../types/prompt.js';
 
 export class PromptBuilder {
-  build(frame: AnalogSignalFrame, audioClipBuffer: Buffer): SongGenerationPrompt {
+  constructor(private readonly durationSeconds = 30) {}
+
+  build(frame: AnalogSignalFrame, audioClipBuffer: Buffer, durationSeconds = this.durationSeconds): SongGenerationPrompt {
     const styleHints = this.deriveStyleHints(frame);
     const textPrompt = this.buildTextPrompt(frame, styleHints);
     const audioClipBase64 = audioClipBuffer.length > 0
@@ -15,7 +17,7 @@ export class PromptBuilder {
       createdAt: new Date().toISOString(),
       textPrompt,
       audioClipBase64,
-      durationSeconds: 30,
+      durationSeconds,
       styleHints,
       sourceFrame: frame as unknown as Record<string, unknown>,
     };
@@ -67,7 +69,7 @@ export class PromptBuilder {
       `mid ${(frame.bandEnergyMid * 100).toFixed(0)}%, ` +
       `high ${(frame.bandEnergyHigh * 100).toFixed(0)}%. ` +
       `Overall level ${frame.rmsDb.toFixed(1)} dBFS. ` +
-      `Create a cohesive musical piece inspired by this live analog mixer input.`;
+      `Create an added layer that fits on top of this live analog mixer loop.`;
   }
 
   /** Minimal valid WAV header + silence for when no audio clip is available. */

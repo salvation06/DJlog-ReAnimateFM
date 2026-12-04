@@ -1,42 +1,52 @@
-//! Mock AudioSource — generates a 440 Hz sine tone without hardware.
+//! MockAudioSource — musical test signal without hardware:
+//! 220 Hz sine + a decaying kick-like thump every 0.5 s (120 BPM).
 
-use std::f64::consts::PI;
-use crate::{AudioSource, PcmFrame, ControlEvent, FRAME_SAMPLES};
+use std::f64::consts::TAU;
 
 pub struct MockAudioSource {
-    phase: f64,
     sample_rate: f64,
-    sequence: u64,
+    n: u64,
 }
 
 impl MockAudioSource {
-    pub fn new() -> Self {
-        Self { phase: 0.0, sample_rate: 48000.0, sequence: 0 }
+    pub fn new(sample_rate: f64) -> Self {
+        Self { sample_rate, n: 0 }
+    }
+
+    /// Next stereo sample pair as i16.
+    pub fn next_pair(&mut self) -> (i16, i16) {
+        let t = self.n as f64 / self.sample_rate;
+        self.n += 1;
+        let tone = 0.25 * (TAU * 220.0 * t).sin();
+        // Kick: pitch sweep 150 → 45 Hz with fast exponential decay, every 0.5 s.
+        let beat_t = t % 0.5;
+        // Phase = integral of freq over beat_t.
+        let phase = TAU * (45.0 * beat_t + 105.0 * 0.03 * (1.0 - (-beat_t / 0.03).exp()));
+        let kick = 0.7 * (-beat_t / 0.12).exp() * phase.sin();
+        let s = crate::f32_to_i16((tone + kick) as f32);
+        (s, s)
     }
 }
 
-impl AudioSource for MockAudioSource {
-    fn read_frame(&mut self) -> Option<PcmFrame> {
-        let freq = 440.0;
-        let step = 2.0 * PI * freq / self.sample_rate;
-        let mut samples = [0i16; FRAME_SAMPLES];
-        for i in 0..(FRAME_SAMPLES / 2) {
-            let val = (self.phase.sin() * 16000.0) as i16;
-            samples[i * 2] = val;
-            samples[i * 2 + 1] = val;
-            self.phase += step;
-            if self.phase > 2.0 * PI { self.phase -= 2.0 * PI; }
-        }
-        let frame = PcmFrame {
-            samples,
-            timestamp_ns: 0,
-            sequence: self.sequence,
-        };
-        self.sequence += 1;
-        Some(frame)
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    fn control_events(&mut self) -> Vec<ControlEvent> { vec![] }
-    fn activate(&mut self, sample_rate: f64, _max_frames: usize) { self.sample_rate = sample_rate; }
-    fn deactivate(&mut self) {}
+    #[test]
+    fn kick_energy_peaks_on_the_beat() {
+        let mut m = MockAudioSource::new(48_000.0);
+        let mut energy = [0f64; 2];
+        for i in 0..48_000 {
+            let (l, _) = m.next_pair();
+            let x = l as f64 / 32768.0;
+            // first 50ms after each beat vs. 200-250 ms after
+            let pos = i % 24_000;
+            if pos < 2_400 {
+                energy[0] += x * x;
+            } else if (9_600..12_000).contains(&pos) {
+                energy[1] += x * x;
+            }
+        }
+        assert!(energy[0] > 3.0 * energy[1], "{energy:?}");
+    }
 }

@@ -2,196 +2,251 @@
 ### Kiroween 2026 · Resurrection Category · Apache 2.0
 
 > **GitHub:** https://github.com/salvation06/DJlog-ReAnimateFM  
-> **Category:** Resurrection — Bringing analog hardware back to life through AI  
-> **Problem:** Musicians and producers own analog gear that sits disconnected from modern AI creative tools. There is no bridge between the physical world of knobs, faders, and microphone preamps and the AI music generation systems that could extend what that gear produces. ReAnimate FM builds that bridge.
+> **Category:** Resurrection: bringing analog hardware back to life through AI  
+> **Problem:** Musicians and producers own analog gear that sits disconnected from modern AI creative tools. AI music generators replace what you play instead of building on it, and there's no bridge between a physical mixer and a local model that could jam with it. ReAnimate FM builds that bridge.
 
 ---
 
 ## Inspiration
 
-Analog mixers never actually died — they just got left behind.
+Analog mixers never actually died. They just got left behind.
 
-The Behringer Xenyx Q802USB is a workhorse piece of gear. XLR inputs, a real 3-band EQ, phantom power for condenser mics, a hardware compressor. Musicians have them on desks all over the world. But in 2026 they sit next to AI music tools that have no idea the mixer exists. You can generate a track with a text prompt, but you cannot feed your live guitar riff into an AI and have it *respond* — building something new that carries the character of what you actually played.
+The Behringer Xenyx Q802USB is a workhorse: XLR inputs, a real 3-band EQ, phantom power, a hardware compressor and a USB audio codec. In our rig a **KORG Electribe** runs into it. But in 2026 that gear sits next to AI music tools that have no idea it exists. You can type a prompt and get a track, but you can't play a loop into an AI and have it **play along**, adding a part that locks to your groove while your own sound stays in the mix.
 
-That gap is the problem ReAnimate FM solves. The inspiration was simple: what if the mixer *was* the prompt? What if every knob position, every frequency balance, every dynamic level in your live performance automatically became the seed for an AI-generated track — and you could trigger that entire pipeline from inside Kiro IDE with a single tool call?
+That gap is the problem ReAnimate FM solves. The idea was simple: what if the mixer *was* the prompt? Your live loop's tempo, pitch, energy and the audio itself become the seed for an AI layer. That layer is mixed **on top of** what you played, not swapped in for it, and the whole thing can be triggered from Kiro IDE with one tool call.
 
-The Kiroween "Resurrection" category made this the right moment to build it. Analog hardware is not dead. It just needed a modern nervous system.
+The Kiroween "Resurrection" category made this the right moment to build it. Analog hardware isn't dead. It just needed a modern nervous system.
 
 ---
 
 ## What It Does
 
-ReAnimate FM is a **custom MCP (Model Context Protocol) streaming server** that bridges a Behringer Xenyx Q802USB analog mixer to ACE-Step 1.5 — a local, open-source AI music generation engine — and delivers a finished MP3 file, all triggered from Kiro IDE.
+ReAnimate FM is a **custom MCP (Model Context Protocol) server** that connects a Behringer Xenyx Q802USB analog mixer to **ACE-Step 1.5**, a local, open-source AI music model. It produces a finished song in which **your original audio and an AI-generated layer play together**, and it saves both as separate stems.
 
-**The user experience in four steps:**
+**The user experience in five steps:**
 
-1. **Plug in** your Behringer Xenyx Q802USB and play something — vocals, guitar, keys, drums, anything through the mixer.
-2. **Hit start** in Kiro IDE: `reanimatefm/start`
-3. **Watch** the real-time Rust visualizer show your signal — VU meter, waveform, BPM counter, 3-band EQ bars — as the system analyzes 4 seconds of your live input.
-4. **Receive** a completed MP3 in `output/artifacts/` — an AI-generated track inspired by what you played, encoded at 320kbps stereo.
+1. **Plug in** the Xenyx and play: an Electribe pattern, guitar, keys, vocals, anything through the mixer.
+2. **Hit Generate** in the live dashboard, or call `reanimatefm_start` from Kiro IDE.
+3. **Keep playing** while ReAnimate FM records a **16-second loop** (configurable 4–60 s). The loop is cut to whole bars at the detected tempo, and the loop point is fine-tuned so it repeats without a flam.
+4. **ACE-Step builds an AI layer from your loop.** By default it's a hard-hitting drum beat (the prompt is configurable). The layer is **phase-locked to your beat** and level-matched.
+5. **Get a song:** your loop alone as the intro, then your loop plus the AI layer, looped to 60 s with a fade-out, as a 320 kbps MP3. You also get **`original.wav` + `layer.wav` stems** that line up sample-for-sample, ready to drop into a DAW.
 
 **What the system measures from your signal:**
-- RMS level (how loud your signal is, in dBFS)
-- BPM (tempo detected via onset autocorrelation)
-- Dominant pitch (fundamental frequency via YIN algorithm)
-- 3-band spectral energy matching the mixer's own EQ bands: 80Hz (bass), 2.5kHz (mids), 12kHz (highs)
-- Mixer state: gain, EQ positions, compressor, phantom power
+- RMS level (dBFS)
+- Tempo, from onset autocorrelation with an octave check, or set explicitly with `LOOP_BPM` (the Electribe shows its tempo, so why guess?)
+- Dominant pitch, from YIN with a median over several windows
+- 3-band FFT energy for low, mid and high (20–250 Hz, 250 Hz–6 kHz, 6–20 kHz)
 
 **What those measurements become:**
-The feature analysis maps directly to musical language. High bass energy and fast tempo becomes `"heavy bass, uptempo, driving rhythm"`. A quiet signal with rolled-off highs becomes `"ambient, sparse, warm dark tone"`. A microphone with phantom power active suggests `"live microphone, presence"`. That language — plus a base64-encoded WAV clip of your actual playing — goes to ACE-Step 1.5's audio-to-audio endpoint, which generates a full track in response.
+- The features turn into musical language. High bass energy and a fast tempo become "heavy bass, uptempo, driving rhythm". A quiet signal with rolled-off highs becomes "sparse, warm dark tone".
+- That caption, the detected BPM and **the loop itself** (as source audio) go to ACE-Step's `cover` task. The model re-renders your loop as the requested layer, so the result inherits your loop's timing. ReAnimate FM then aligns it, mixes it over the original and arranges the song.
 
 **Key properties:**
-- Runs entirely locally — no cloud, no API fees, no data leaving your machine
-- ACE-Step 1.5 is MIT licensed and runs on consumer hardware
-- Full simulate mode: runs the entire pipeline with synthetic audio — no mixer, no GPU required (for demos and CI)
-- Real-time Rust visualizer (egui + wgpu) renders the live signal as it flows
+- **Additive, not replacement.** Your analog sound is always in the result. The AI is the second musician.
+- **Runs entirely locally.** No cloud, no API fees, and no audio leaves the machine. Verified on a **CPU-only laptop** (Intel Iris, no CUDA).
+- **Simulate mode.** The whole pipeline runs with a synthetic 120 BPM signal and no mixer or GPU, for demos and CI. In this mode the generator is a procedural synthesizer, clearly labeled `simulate-synth` and never presented as AI.
+- **Live Rust dashboard** (egui + wgpu) shows the signal as it flows and manages every track you make.
 
 ---
 
 ## How We Built It
 
-ReAnimate FM is a four-layer system built across two languages with Kiro IDE driving every architectural decision from day one.
+ReAnimate FM is a four-layer system in two languages, with Kiro IDE driving the architecture from day one.
 
-### Layer 1 — Rust CLAP Plugin (`clap-plugin/`)
+### Layer 1: Audio capture in Rust (`clap-plugin/`)
 
-The Behringer Xenyx Q802USB presents itself to Windows as a standard USB audio device. The entry point is a **CLAP plugin** (`reanimate-capture`) that runs inside transit DAW (or any CLAP host). The plugin's audio callback fires every ~10ms with 512 stereo PCM frames at 48kHz.
+Windows exposes the Xenyx as a standard USB audio device ("USB Audio CODEC", 48 kHz). There are two ways in:
 
-The critical design constraint here — raised by the DivaSwarm Skeptic agent and implemented as the first fix — is that **no syscall can happen inside the ASIO/audio callback**. Calling `WriteFile` on a Windows named pipe from a real-time audio thread causes xruns and crashes. The solution is a **lock-free SPSC ring buffer** (`src/ring_buffer.rs`): the audio callback pushes frames in nanoseconds with zero allocation, and a dedicated pipe writer thread drains the ring buffer at its own pace. This is the same pattern used by professional audio plugin frameworks.
+- **`reanimate-feed.exe`** captures the mixer **directly over WASAPI** via `cpal`. No DAW is needed. It also has `--wav` (a loop from file) and `--mock` (a synthetic signal) modes for testing the real pipe without hardware.
+- **`reanimate-capture.clap`** is a real CLAP plugin (`clap_entry` export, audio ports, a real-time-safe `process()`) for any CLAP host.
 
-The pipe writer serializes each frame using an **8-byte framing protocol**: 4-byte magic (`RENM`), 1-byte type (PCM or JSON control event), 3-byte payload length. The Node.js reader re-syncs by scanning for magic bytes if a partial write occurs.
+The key design constraint, raised by the DivaSwarm Skeptic, is that **no syscall may run inside the audio callback**. Writing to a named pipe from the real-time thread causes xruns. So the callback pushes into a **lock-free SPSC ring buffer** with no allocation, and a dedicated writer thread drains it to the pipe.
 
-### Layer 2 — Node.js MCP Server (`mcp-server/`)
+Each message on `\\.\pipe\reanimatefm` uses an **8-byte framing header**: magic `RENM` (4 bytes), type (1 byte: PCM or JSON control) and payload length (3 bytes). A PCM payload carries a timestamp, a sequence number and interleaved 16-bit stereo. The Node reader re-syncs by scanning for the magic bytes after a partial write, and the Rust client reconnects every 500 ms if the server restarts.
 
-The MCP server is the brain of the system. It is written in TypeScript, structured in three strict tiers with no cross-tier imports:
+### Layer 2: Node.js MCP server (`mcp-server/`)
 
-- **Features tier** (`src/features/`): reads the named pipe, buffers 4 seconds of PCM in a sliding window, extracts signal features, builds the AI prompt
-- **Adapters tier** (`src/adapters/`): manages the ACE-Step 1.5 process lifecycle and REST API calls
-- **Output tier** (`src/output/`): encodes MP3 via ffmpeg, stores artifacts
+The MCP server is the brain. It's TypeScript, structured in three tiers with no imports across tiers:
 
-Every real implementation has a mock behind the same interface. `ServiceFactory.ts` wires real vs mock based on `REANIMATEFM_MODE`. This made it possible to verify the full pipeline before any hardware or GPU was involved.
+- **Features** (`src/features/`):
+  - the named-pipe **server**
+  - an always-on live analyzer feeding the dashboard
+  - the capture buffer
+  - DSP (FFT bands, BPM, YIN pitch)
+  - prompt building
+- **Adapters** (`src/adapters/`): ACE-Step 1.5 lifecycle and REST calls, behind the `SongGenerationAdapter` interface
+- **Output** (`src/output/`):
+  - the **`LayerMixer`** overlay engine: loop finding, beat alignment, level match, arrangement
+  - ffmpeg MP3 encoding
+  - the artifact store (JSON sidecars, WAV stems)
+  - the dashboard's HTTP feed
 
-The server exposes five MCP tools: `reanimatefm/start`, `reanimatefm/stop`, `reanimatefm/status`, `reanimatefm/list`, `reanimatefm/download`. It also serves a lightweight HTTP feed on port 3722 for the Rust visualizer.
+Every real implementation has a mock behind the same interface, and `ServiceFactory.ts` picks between them based on `REANIMATEFM_MODE`.
 
-### Layer 3 — ACE-Step 1.5 (`acestep/`)
+**Six MCP tools:** `reanimatefm_start`, `reanimatefm_status`, `reanimatefm_list`, `reanimatefm_download`, `reanimatefm_stop` and `reanimatefm_live` (the current level, BPM, pitch and bands). `start` returns a `jobId` immediately, and you poll `status`.
 
-ACE-Step 1.5 is a local Python/FastAPI server that runs on `localhost:8001`. It accepts a text prompt, an audio reference clip (base64 WAV), and generation parameters. It returns a job ID, which the Node.js adapter polls until the audio is ready to download.
+### The overlay engine (`LayerMixer.ts`)
 
-The `AceStepAdapter` manages the Python process automatically: it spawns `uv run acestep-api` on `connect()`, health-checks with `GET /health`, retries three times, and kills the process on `disconnect()`. This means `npm start` is the only command a user needs to run — ACE-Step starts itself.
+This is the part that makes the AI *play along* instead of taking over:
 
-### Layer 4 — Rust Visualizer (`visualizer/`)
+1. **`findLoop`:** picks an even number of whole bars near the requested length. It then searches ±2 % for the loop length whose onset envelope at the loop point best matches the start. A BPM estimate that's off by one still loops cleanly.
+2. **`alignLayer`:** cross-correlates the onset envelopes of the loop and the AI layer within ±½ beat and shifts the layer onto your groove.
+3. **`matchLevel` + `arrange`:**
+   - matches the layer's level to your loop
+   - plays an intro of the original alone (`INTRO_LOOPS`), then the original plus the layer
+   - loops to `SONG_SECONDS`, fades out over 2 s and normalizes to -1 dBFS
+4. **Stems:** `{jobId}.original.wav` and `{jobId}.layer.wav` are the same length and in phase.
 
-The visualizer is a native Windows application built with **egui** (immediate-mode GUI) and **wgpu** (GPU rendering via WebGPU). It polls `localhost:3722/visualizer/latest` every 100ms and renders at 20fps:
+Decoding the finished MP3 confirms the overlay. In the song made from the live Electribe loop, the intro matches the original exactly (correlation **1.000**). The next section contains both the original (**0.79**) and the AI layer (**0.61**).
 
-- VU meter (color-coded RMS bar)
-- Waveform strip (last 512 samples via egui_plot)
-- 3-band EQ bar chart (Low / Mid / High energy)
-- 5-second RMS history line
-- Job status panel (queued → generating → ready)
-- Scrollable artifact list with MP3 duration and job ID
+### Layer 3: ACE-Step 1.5 (`acestep/`)
+
+ACE-Step 1.5 is a local Python/FastAPI server. The adapter speaks its real API:
+- `POST /release_task`, a multipart upload with `task_type=cover`, the loop as `src_audio`, `audio_cover_strength`, BPM and duration
+- `POST /query_result` to poll
+- `GET /v1/audio` to download the result
+
+The adapter also manages the server's lifecycle:
+- **Recognizes ACE-Step by its health response** (`"service": "ACE-Step API"`), so another service sitting on the port is never mistaken for it.
+- **Starts the server if needed** with `uv run acestep-api`, with the 5 Hz LM disabled to save RAM, and waits up to 15 minutes for the first model load.
+- **Handles failures:** survives transient poll errors, enforces a job timeout, and kills the whole uv → Python process tree on shutdown.
+
+Measured on the CPU-only dev laptop (i7-1065G7, 32 GB):
+
+| Item | Value |
+|---|---|
+| Model weights | 9.4 GB |
+| Server cold start | ~2 min 40 s |
+| Server RAM | ~12.6 GB |
+| 8 s AI layer, 4 steps | 56 s |
+| **Live Electribe → Xenyx run: 16 s capture → AI layer → 64 s overlay song + stems** | **~4 min 40 s end to end** |
+
+With a CUDA GPU the same pipeline runs at default quality (8 steps) in a fraction of that time.
+
+### Layer 4: Rust dashboard (`visualizer/`)
+
+A native egui + wgpu app with a "neon vinyl" theme. Everything is painted with egui primitives, so there are no image assets to ship. It polls the server every 100 ms and shows:
+
+- **Header:** live / no-audio / offline status, plus BPM and pitch readouts
+- **Live meters:** a segmented LED VU meter, the waveform and 3-band EQ bars, and a level-history plot
+- **Controls:** ⏺ Generate and ⏹ Stop buttons with capture progress and job status
+- **Hero area:** a large vinyl record that spins one revolution per bar at the detected tempo and glows with the input level
+- **Track grid:** status, time, song length, loop (bars · seconds), BPM and details, with **▶ Play**, **🎚 Stems** (opens Explorer with the stems selected) and **🗑 Delete** (inline confirm; removes the MP3, sidecar and stems) on each row, plus **Clear failed** for bulk cleanup
+
+The control routes require a custom header, so a web page in the browser can't trigger generation or deletion cross-origin.
 
 ### How Kiro IDE Was Used
 
-**Spec-driven development** was the foundation. Before writing a single line of implementation, the Spec workflow produced three artifacts in `.kiro/specs/analog-ai-synth/`:
-- `requirements.md` — 8 functional requirements in EARS format, 6 NFRs, 8 acceptance criteria
-- `design.md` — full module map, sequence diagram, all interface contracts, wire protocol spec, PBT invariant specs
-- `tasks.md` — 40 granular tasks across 8 phases, all scoped to stubs and interfaces first
+**Spec-driven development** was the foundation. Before any implementation, the Spec workflow produced `.kiro/specs/analog-ai-synth/`:
+- `requirements.md`: functional requirements in EARS format, NFRs and acceptance criteria
+- `design.md`: module map, sequence diagram, interface contracts, the wire protocol and property-based test (PBT) invariants
+- `tasks.md`: granular tasks across 8 phases, with stubs and interfaces first
 
-This was fundamentally different from vibe coding. With vibe coding you describe what you want and accept whatever comes out. With spec-driven development, Kiro was constrained to the contracts we defined. The `PipeReader` interface existed before `RealPipeReader` was written. `SongGenerationAdapter` existed before `AceStepAdapter`. Every mock was required to exist alongside its real counterpart. The result was a codebase where simulate mode worked end-to-end before any hardware was connected — which proved invaluable for debugging.
+With spec-driven development, Kiro was held to the contracts we defined. `PipeReader` existed before `RealPipeReader`, and `SongGenerationAdapter` existed before `AceStepAdapter`. When the AI layer changed from "replace" to "overlay", the change stayed inside one tier: a new `LayerMixer` in `output/`, a new task mode in the adapter, and no change to the pipe, the DSP or the MCP surface.
 
-**Steering documents** in `.kiro/steering/` enforced two rules across every agent and every surface:
-- `architecture.md` — no imports across tier boundaries, all contracts defined
-- `resurrection-rules.md` — mockability required for every external dependency, secrets in env vars only, `.kiro/` never gitignored
+**Steering documents** in `.kiro/steering/`:
+- `architecture.md`: no imports across tiers, contracts first
+- `resurrection-rules.md`: every external dependency must be mockable, secrets live in env vars only, and `.kiro/` is never gitignored
 
-Steering meant that when any agent generated code, it already knew the contracts. It could not accidentally write an HTTP call in `features/` or a pipe write in an ASIO callback.
+**Two custom agents** in `.kiro/agents/`:
+- `hardware-bridge-architect`: scoped to `clap-plugin/` and `src/features/`; owns real-time safety and the wire protocol
+- `ai-music-integrator`: scoped to `src/adapters/` and `src/output/`; owns the adapter interface and the ACE-Step lifecycle
 
-**Two custom agents** in `.kiro/agents/` kept concerns separated:
-- `hardware-bridge-architect` — scoped exclusively to `clap-plugin/` and `src/features/`, enforced ASIO real-time safety, owned the wire protocol
-- `ai-music-integrator` — scoped exclusively to `src/adapters/` and `src/output/`, enforced the adapter interface, owned ACE-Step lifecycle
+**Hooks:**
+- `on-save-typecheck`: `tsc --noEmit` on every save, plus a check that every real implementation has a mock
+- `on-spec-task-complete`: appends a timestamped entry to `DEVPOST_NOTES.md`
 
-Having separate agents prevented architectural drift. The hardware agent never touched the AI adapter. The AI agent never touched the pipe framing.
+**MCP configuration:** `.kiro/settings/mcp.json` registers ReAnimate FM itself as an MCP server for Kiro. The tool we were building was also a tool we used while building it.
 
-**Hooks** automated the guard rails:
-- `on-save-typecheck` — every `.ts` save triggers `tsc --noEmit` and verifies that every new real implementation has a matching mock
-- `on-spec-task-complete` — every completed spec task appends a timestamped entry to `DEVPOST_NOTES.md`
+**DivaSwarm** (`github.com/salvation06/DivaSwarm`, MIT) ran in two passes:
+- **Design pass.** The **Architect** traced the signal chain. The **Skeptic** raised four concrete failure points, the **Believer** answered each with a mitigation, and the **Diva** scored the design 7.5/10. The four fixes went in before scaffolding continued:
+  - the lock-free ring buffer
+  - the ACE-Step process manager
+  - dropping MusicGen over its CC-BY-NC license
+  - the 8-byte pipe framing
+- **Audit pass.** A **code reviewer**, a **QA tester** and the **skeptic** ran against the scaffold in parallel and found that the parts never actually met (see Challenges). Then came the rule that saved the project: **no agent's "it works" was accepted without command output.**
 
-**MCP configuration** in `.kiro/settings/mcp.json` registered the ReAnimate FM server itself as an MCP server consumable by Kiro IDE. This created a feedback loop: the tool we were building was also the tool we were using to build it. Agents could call `reanimatefm/status` mid-session to verify the pipeline state.
-
-**DivaSwarm** (`github.com/salvation06/DivaSwarm`, MIT) was loaded as a Kiro skill and run in `diva:` audit mode before any implementation proceeded:
-- The **Architect** traced the full signal chain and found three high-risk boundaries
-- The **Skeptic** raised four specific, concrete failure points with factual backing
-- The **Believer** provided working mitigations for all four
-- The **Diva** scored the design 7.5/10 and prescribed exact fixes
-
-All four fixes were implemented before scaffolding continued: lock-free ring buffer, ACE-Step child process manager, removal of MusicGen (CC-BY-NC license conflict), and the 8-byte pipe framing protocol.
-
-**Property-based testing** (`fast-check`) targets two invariants that unit tests cannot exhaustively cover:
-- **Analog Bounds Invariant** — for any PCM input including silence, clipping (±32767), and DC offset, `RealFeatureExtractor` must produce all-finite values within defined ranges. 100 runs with arbitrary Int16Array data.
-- **Prompt Determinism Invariant** — for any valid `AnalogSignalFrame`, `PromptBuilder.build()` must produce a Zod-valid, non-empty `SongGenerationPrompt`. 200 runs with arbitrary float combinations.
-
-These invariants caught edge cases that standard unit tests miss: specifically, what happens when BPM estimate is exactly 0, or when band energy computes to NaN from a silent buffer. The `clampFinite()` guard in `RealFeatureExtractor` was added after PBT found the NaN path.
+**Testing:**
+- **22 jest tests:**
+  - property-based invariants (fast-check)
+  - DSP accuracy: 120 BPM and 440 Hz recovered
+  - the pipe server
+  - the overlay engine (bar cuts, BPM-drift correction, phase lock, "original is kept")
+  - a full simulate end-to-end run
+- **13 cargo tests:** ring buffer, framing, chunker, and a C-ABI host that drives the plugin through `clap_entry`
 
 ---
 
 ## Challenges We Ran Into
 
-**ASIO real-time safety** was the first and most consequential challenge. Writing to a Windows named pipe from an audio callback seems natural — the callback has the data, the pipe is the destination — but it causes immediate xruns because `WriteFile` can block. The solution (lock-free SPSC ring buffer + dedicated writer thread) is standard in professional audio development but required understanding the ASIO threading model at a level that the initial design skipped. The DivaSwarm Skeptic flagged this as P0, and the Architect prescribed the exact fix.
+**The scaffold compiled, but it didn't work.** The audit pass found:
+- the plugin DLL exported no `clap_entry`
+- **both** ends of the named pipe were clients, so nothing ever connected
+- the ACE-Step adapter called endpoints that don't exist
+- `console.log` wrote into stdout, which corrupted the MCP JSON-RPC stream
+- the dashboard polled a port nobody served
+- silence was detected as 200 BPM
 
-**TypeScript TS2589** (`Type instantiation is excessively deep and possibly infinite`) blocked the TypeScript build for several hours. The MCP SDK's `tool()` method has six overloads with deeply-nested generic constraints. When Zod schema types compose with the SDK's internal `CallbackResult` type, TypeScript's instantiation depth limit is exceeded. The fix was to cast `McpServer` to a `LooseMcpServer` interface for the tool registration calls, bypassing overload resolution while preserving full runtime correctness.
+Every item was rebuilt and re-verified by running it:
+- a raw stdio client confirmed **zero** non-JSON lines on stdout
+- a real `reanimate-feed` → pipe → server run produced an MP3
 
-**ACE-Step's install path** — `pip install acestep` returns no matching distribution because the package is not on PyPI. It installs via `git clone` + `uv sync`. This is documented clearly in the official repo but cost time to discover.
+**"It should be an added track, not a replacement."** Our first real AI run gave a nice beat, but the musician's own sample was gone. That's the wrong product. We rebuilt the output stage as an overlay engine, with bar-accurate loop finding, onset-based phase alignment, level matching and arrangement, so the AI is an *added* track. ACE-Step's dedicated "add a track" task (`lego`) needs the base model. The turbo model we can run on CPU supports `cover`, so we use `cover` with the loop as source audio, which keeps the loop's timing, and then lock and mix the result ourselves.
 
-**No CUDA GPU on the development machine** — the build machine has an Intel Iris Plus integrated GPU with no CUDA support. ACE-Step's full model requires CUDA 12.8. This meant real-mode generation was not testable during development. Simulate mode — which had been designed as a first-class path from the start — became the primary demo path. The design decision to make simulate mode produce a real MP3 through the same encoder as real mode paid off here.
+**A capture that never ended.** Longer loops (16 s, plus a 2 s margin) exposed a buffer bug. 18 s of audio is **1,687.5** frames of 1024 samples. The sliding buffer evicted a frame every time it went over capacity, so it never reached "full" and the capture never finished. The old 4 s window happened to be a whole number of frames. We fixed the eviction rule and added a regression test for that exact capacity.
 
-**Pipe framing and resync** — the initial design had no framing protocol on the named pipe, just raw binary. When the Skeptic flagged this as a protocol correctness issue (no way to find frame boundaries after a partial write), the 8-byte header was added. Implementing resync logic in `RealPipeReader` — scanning forward for magic bytes — was straightforward once the protocol was defined.
+**Tempo you can't hear in 16 seconds.** One Electribe sample was sustained sound with irregular gaps: no steady onsets, and an autocorrelation peak of 0.14 against a 0.3 threshold. Rather than tune the detector until it guessed, we added `LOOP_BPM`. The Electribe knows its tempo, so the musician can just tell us.
+
+**No CUDA GPU.** The dev laptop has Intel Iris graphics. We got ACE-Step 1.5 running on **CPU** without patching its source: LM disabled, models loaded at boot so `/health` means "ready", 4 diffusion steps. Real AI layers render in minutes, not seconds, but they are real, end to end, from the physical mixer.
+
+**Port collisions.** ACE-Step's default port (8001) was already taken by another local service, which answered `/health` with a 404. The adapter now checks the service name in the health response and tells you to pick another port instead of hanging.
+
+**Real-time safety.** Writing to a named pipe from the audio callback causes xruns. The lock-free SPSC ring buffer plus a writer thread, standard in professional plugin frameworks, fixed it.
+
+**TypeScript TS2589.** The MCP SDK's `tool()` overloads combined with Zod generics exceeded TypeScript's instantiation depth. Casting to a narrow `LooseMcpServer` interface for registration fixed it without losing runtime correctness.
 
 ---
 
 ## Accomplishments That We're Proud Of
 
-**The simulate mode works end-to-end.** `REANIMATEFM_MODE=simulate node dist/index.js` runs the entire pipeline — synthetic audio → feature extraction → prompt building → mock generation → ffmpeg → MP3 file — in under 2 seconds with no hardware, no GPU, and no API key. This was deliberate from the first spec task and proved that the architecture was correct before any real dependency was introduced.
+**Real hardware, real AI, real overlay.** KORG Electribe → Behringer Xenyx Q802USB → WASAPI → named pipe → feature extraction → ACE-Step 1.5 on a CPU → a beat-locked AI drum layer mixed over the original loop → a 64 s song plus stems. Measured, not mocked.
 
-**TypeScript typechecks clean.** Zero errors on a 32-file codebase with strict mode enabled, Zod schemas, MCP SDK generics, and three separate interface/implementation pairs per tier. The spec-driven approach — interfaces defined before implementations — made this achievable.
+**The musician stays in the mix.** We verified it from the decoded MP3 (correlation 1.000 against the original in the intro, and both signals present once the AI layer comes in), not from the code's intent.
 
-**Both Rust projects compile.** The CLAP plugin (`cargo build`) and the egui visualizer (`cargo build`) both compile cleanly on the first full build. The visualizer compiles a full wgpu + egui + egui_plot + reqwest + tokio dependency tree in one pass.
+**Honest by construction.** The simulate generator is labeled `simulate-synth` everywhere. The README has a "what's real and what's not" table. Anything we haven't verified, like loading the plugin in a commercial DAW, is marked as unverified.
 
-**The DivaSwarm evaluation was real.** Running four specialized agents (Architect, Skeptic, Believer, Diva) in sequence against the design before writing any code produced four specific, actionable fixes. Every one of them addressed a real bug that would have shown up during testing. The Skeptic's objections were not generic — they cited specific Windows API behavior, TypeScript instantiation depth limits, and open-source license constraints.
+**Tested where it counts.** 22 jest and 13 cargo tests, the TypeScript build has zero errors, and both Rust release builds compile clean. The overlay tests check musical properties: a 121 BPM loop with a 120 BPM estimate still loops at 15.87 s, and a layer 100 ms late is pulled back onto the beat within 10 ms.
 
-**The architecture is genuinely modular.** Swapping the AI engine from ACE-Step to DiffRhythm2 or any future model requires implementing one interface (`SongGenerationAdapter`) and changing one line in `ServiceFactory.ts`. Swapping the audio source from CLAP plugin to direct WASAPI capture requires implementing `AudioSource` and changing one constructor call. The tier boundaries held throughout the entire build.
+**Genuinely modular.** Changing the AI layer from replacement to overlay touched one tier. Swapping ACE-Step for another engine means implementing one interface. A second audio source (`reanimate-feed`, alongside the CLAP plugin) needed no server changes.
 
 ---
 
 ## What We Learned
 
-**Spec-driven development catches architectural mistakes before they cost time.** The most expensive bugs — ASIO real-time violation, pipe protocol ambiguity, MusicGen license contamination — were all caught during the design phase by agents reviewing the spec, not during implementation. Writing `requirements.md` and `design.md` before `index.ts` meant the contracts existed before the code, and the code had to satisfy the contracts rather than inventing its own.
+**Verification beats assertion.** Every serious bug in this project (an empty DLL, two pipe clients, a corrupted stdio stream, a buffer that never fills) was in code that "looked done". What caught them was running the thing and reading the output.
 
-**Mock parity is not optional.** The rule that every real implementation requires a mock behind the same interface felt like overhead at the start. It turned out to be the reason simulate mode worked on day one. Without `MockSongGenerationAdapter` resolving in 80ms, the entire pipeline would have been untestable until ACE-Step was running. The overhead of writing the mock was paid back immediately.
+**Listen to the musician, not the spec.** The spec said "generate a track from the input". The person at the mixer wanted something else: *keep my sound and add to it*. Five minutes of feedback changed the product more than any design review.
 
-**Steering documents do not slow agents down — they speed them up.** A common assumption is that more constraints mean more friction. The opposite was true. When agents had `architecture.md` as context, they did not need to be reminded about tier boundaries, interface-first design, or mock requirements. They already knew. The steering reduced the number of back-and-forth corrections significantly compared to unconstrained generation.
+**Spec-driven contracts make pivots cheap.** Because the tiers were defined first, the overlay pivot took one new module and two adapter options, not a rewrite.
 
-**Property-based testing finds the edges that examples miss.** The `clampFinite()` guard in `RealFeatureExtractor` was not in the original implementation. PBT found the path where a silent buffer (all-zero samples) produced a `NaN` RMS via `Math.log10(0)`. A unit test with a `[0, 0, 0]` input array would have caught this, but it is easy to forget to write that specific test. The property `for any Int16Array` is impossible to forget.
+**Mock parity isn't overhead.** Simulate mode let us test capture → features → generation → mix → MP3 before ACE-Step or the mixer was in the loop, and it still runs in CI.
 
-**Running a multi-agent dialectic (Skeptic/Believer/Diva) produces better decisions than asking a single agent to evaluate a design.** Each persona operates under different constraints. The Skeptic must back every objection with a concrete fact. The Believer must address every objection with a working mitigation. The Diva renders a scored verdict. The process is slower than a single-agent review, but the output is a prioritized list of real bugs with working fixes, not a list of suggestions.
+**A multi-agent dialectic finds real bugs.** The Skeptic must cite a concrete constraint, the Believer must supply a working mitigation, and the Diva gives a scored verdict. The result is a ranked list of real defects, not a pile of suggestions.
 
 ---
 
-## What's Next for ReAnimate FM — Get Down with Kiro
+## What's Next for ReAnimate FM
 
-**Direct WASAPI capture without a DAW.** The current hardware path requires transit DAW as a CLAP host. A standalone `reanimate-feed.exe` using `cpal` (a cross-platform Rust audio I/O library) would capture the Xenyx USB codec directly on Windows via WASAPI, with no DAW required. This lowers the barrier to entry significantly.
-
-**Live streaming output.** The MP3 output is a file on disk. The natural next step is pushing the generated track directly to Liquidsoap for crossfaded live streaming over Icecast, or to an RTMP endpoint for YouTube Live. The pipeline already ends with a byte buffer — routing it to a network stream is a one-layer addition.
-
-**Continuous generation mode.** Currently one generation runs per `reanimatefm/start` call. A continuous mode would run the pipeline in a loop — capture 4 seconds, generate, crossfade, repeat — producing a live AI DJ set that evolves with whatever the performer plays through the mixer.
-
-**LoRA personalization.** ACE-Step 1.5 supports lightweight LoRA fine-tuning from a small number of reference tracks. Training a LoRA on a specific producer's style and loading it into the generation pipeline would let the AI output tracks that sound like *that producer* responding to the live input.
-
-**GPU support on the demo machine.** The development machine runs Intel Iris Plus integrated graphics. Connecting a machine with an NVIDIA GPU would enable full real-mode generation and allow timing comparisons between simulate mode and live ACE-Step inference.
-
-**A web control surface.** The Rust visualizer is a native window. A React dashboard served from the MCP server would make the control surface accessible from any device on the local network — including a phone or tablet on stage while the mixer is in use.
-
-**Kiro Crew orchestration.** The current build uses Kiro IDE. Kiro Crew's always-on multi-agent workspace could run `hardware-bridge-architect` and `ai-music-integrator` as persistent background agents — the former monitoring for new pipe frames, the latter queueing generation jobs — while a third agent keeps `DEVPOST_NOTES.md` and the README synchronized with every commit.
+- **True stem generation.** On a GPU machine, use ACE-Step's base model and its `lego` task ("generate the DRUMS track for this audio") so the AI writes a dedicated part instead of re-rendering the loop.
+- **Layer picker in the dashboard.** Choose drums, bass, pads or a counter-melody per take, and stack several AI layers over one loop.
+- **Continuous jam mode.** Capture, generate the layer and crossfade it in, over and over, for a live AI accompanist that evolves with what you play.
+- **DAW round-trip.** Validate the CLAP plugin in Bitwig and REAPER, and write the stems straight into the host's project.
+- **Live streaming output.** Push songs to Liquidsoap/Icecast or RTMP.
+- **LoRA personalization.** Train ACE-Step LoRAs on a producer's own tracks so the AI layer sounds like *them*.
+- **A web control surface** served by the MCP server, so a phone on stage can trigger takes.
 
 ---
 
 *DJlog — ReAnimate FM · Kiroween 2026 · Resurrection Category · Apache 2.0*  
-*Built with Kiro IDE · DivaSwarm v7.4.0 · ACE-Step 1.5 · transit DAW · egui + wgpu · fast-check*  
+*Built with Kiro IDE · DivaSwarm v7.4.0 · ACE-Step 1.5 · Rust (clap-sys, cpal, egui + wgpu) · TypeScript MCP SDK · fast-check*  
 *#KiroweenHackathon26*

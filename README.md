@@ -1,86 +1,93 @@
 # DJlog — ReAnimate FM
 
-> **Kiroween 2026 — Resurrection Category**
+> **Kiroween 2026 — Resurrection Category** · Apache 2.0
 
-ReAnimate FM is a custom MCP (Model Context Protocol) streaming server that bridges a **Behringer Xenyx Q802USB analog mixer** to **Stability AI's Stable Audio 3.0** API, producing AI-generated MP3 tracks driven by live analog input.
+ReAnimate FM brings an analog mixer back to life as an AI instrument. Live audio from a **Behringer Xenyx Q802USB** is captured, analyzed for tempo, pitch, level and EQ balance, and cut into a bar-aligned loop (16 s by default). **ACE-Step 1.5**, a local open-source music model, generates an AI layer from that loop. The layer is beat-locked and **mixed over your original audio**; it doesn't replace it. You get a full song MP3 plus the original and AI stems as WAVs. Everything is driven from **Kiro IDE** through a custom **MCP server**, with a live **Rust egui + wgpu dashboard**.
 
-## What It Does
-
-1. **Capture** — The [transit DAW](https://github.com/transit-audio/transit) (Rust, ASIO) hosts a custom CLAP plugin (`reanimate-capture`) that reads PCM frames and MIDI events from the Xenyx Q802USB over its USB audio interface.
-2. **Bridge** — The plugin writes binary audio frames and JSON control events to a Windows named pipe (`\\.\pipe\reanimatefm`).
-3. **Process** — The **ReAnimate FM MCP Server** (Node.js / TypeScript) reads the pipe, extracts audio features (BPM, RMS, pitch, 3-band EQ state, gain/knob positions), and translates them into a `SongGenerationPrompt`.
-4. **Generate** — The server calls the [Stability AI Stable Audio 3.0](https://platform.stability.ai/) `audio-to-audio` endpoint, sending both the audio clip and the structured prompt.
-5. **Output** — The finished generation is encoded to **MP3** and saved locally. The MCP server streams job status and the final artifact URL as MCP tool results, consumable by Kiro IDE or any MCP-compatible client.
-
-## Architecture
+## Signal flow
 
 ```
-Behringer Xenyx Q802USB
-        │  ASIO / USB Audio Class 2
+Behringer Xenyx Q802USB  (USB audio codec, 2-in, 16-bit / 48 kHz)
+        │  WASAPI or ASIO (via the host)
         ▼
-   transit DAW (Rust)
-        │  reanimate-capture CLAP plugin
-        ▼
-   Named Pipe  \\.\pipe\reanimatefm
-        │  PCM frames + JSON control events
-        ▼
-┌─────────────────────────────────────┐
-│     ReAnimate FM MCP Server         │
-│     mcp-server/  (Node.js/TS)       │
-│                                     │
-│  PipeReader → FeatureExtractor      │
-│  → PromptBuilder → StabilityAdapter │
-│  → Mp3Encoder → ArtifactStore       │
-│  → MCP SSE transport                │
-└─────────────────────────────────────┘
-        │  MCP stdio / SSE
-        ▼
-  Kiro IDE · UI Dashboard · any client
+  ┌───────────────────────────────┬──────────────────────────────────┐
+  │ reanimate-capture.clap        │ reanimate-feed.exe               │
+  │ CLAP plugin in any CLAP host  │ standalone: --device / --wav /   │
+  │ (transit, Bitwig, REAPER…)    │ --mock, no DAW needed            │
+  └───────────────┬───────────────┴──────────────────┬───────────────┘
+                  │  \\.\pipe\reanimatefm  (8-byte framed PCM)
+                  ▼
+┌──────────────────────────────────────────────────────────────────┐
+│  ReAnimate FM MCP server  (mcp-server/, Node.js + TypeScript)    │
+│  named-pipe SERVER → live analysis → 4 s capture → features →    │
+│  prompt → ACE-Step 1.5 (localhost) → ffmpeg 320 kbps MP3         │
+│                                                                  │
+│  MCP over stdio (Kiro):  reanimatefm_start / _status / _list /   │
+│                          _download / _stop / _live               │
+│  HTTP feed 127.0.0.1:3722: /visualizer/latest, /artifacts, …     │
+└──────────────────────────────────┬───────────────────────────────┘
+                                   ▼
+             Rust visualizer: VU, waveform, EQ bands, BPM, pitch,
+             job status, Generate/Stop buttons, track list (▶ Play)
 ```
 
-## Repository Structure
+## Quick start (simulate mode: no hardware, no GPU)
 
-```
-DJlog-ReAnimateFM/
-├── .kiro/
-│   ├── steering/          # Kiro architectural constraints
-│   ├── specs/             # Requirements, design, tasks
-│   ├── agents/            # Custom Kiro agents
-│   ├── hooks/             # Automation hooks
-│   └── settings/          # MCP server config
-├── mcp-server/            # Node.js MCP server (TypeScript)
-│   └── src/
-│       ├── handlers/      # MCP tool/resource handlers
-│       ├── features/      # Audio feature extraction
-│       ├── adapters/      # Stability AI adapter
-│       ├── output/        # MP3 encoder / artifact store
-│       └── mock/          # Deterministic mock providers
-├── clap-plugin/           # Rust CLAP plugin for transit DAW
-├── ui/                    # React/TS control dashboard
-└── docs/                  # Hardware specs, API references
+```powershell
+cd mcp-server
+npm install --legacy-peer-deps
+npm approve-scripts ffmpeg-static; npm rebuild ffmpeg-static   # bundled ffmpeg (or set FFMPEG_PATH)
+npm run build
+npm run demo                      # standalone server + visualizer feed on :3722
+
+# second terminal
+cd visualizer; cargo run --release
 ```
 
-## Kiro Features Used
+Click **⏺ Generate** in the dashboard. Simulate mode feeds a synthetic 120 BPM signal (A4 tone, kick, hats) through the **real** feature extractor. It then renders a 30 s track with a **procedural synthesizer**, which is clearly labeled `simulate-synth` and is **not AI**. Tempo, key and mix follow the detected features. MP3s land in `output/artifacts/`.
 
-| Feature | Usage |
+From Kiro, the `.kiro/settings/mcp.json` entry starts the same server over stdio: call `reanimatefm_start`, then `reanimatefm_status`.
+
+Full setup, real-hardware mode and ACE-Step: **[INSTALL.md](INSTALL.md)**.
+
+## What is real, and what is not (yet)
+
+| Piece | Status |
 |---|---|
-| **Specs** | Three-artifact spec workflow drives all stubs |
-| **Steering** | `architecture.md` and `resurrection-rules.md` enforce layer boundaries |
-| **Custom Agents** | `hardware-bridge-architect` and `ai-music-integrator` |
-| **Hooks** | Type-check on save, DEVPOST_NOTES update on spec task complete |
-| **MCP** | Filesystem docs MCP + OpenAPI fetch MCP for Stability AI |
+| MCP server: 6 tools over stdio, clean JSON-RPC channel | ✅ verified with a raw stdio client |
+| Feature extraction: FFT bands, onset-autocorrelation BPM, YIN pitch, RMS | ✅ unit and property tested |
+| Named pipe: Node server ↔ Rust client, framing, resync, reconnect | ✅ tested end to end with `reanimate-feed` |
+| CLAP plugin `reanimate-capture`: `clap_entry`, audio-ports, real-time-safe `process()` | ✅ C-ABI host test and export check. ⚠️ Not yet loaded in a commercial DAW |
+| Live capture from an audio device (WASAPI via `cpal`) | ✅ tested with a laptop mic. ⚠️ Q802USB not yet tested on this machine |
+| Simulate generator | ✅ procedural synth, labeled as such, not AI |
+| ACE-Step 1.5 adapter (`/release_task`, `/query_result`, `/v1/audio`, multipart reference clip) | ✅ Real AI generation verified end to end on CPU: 10 s track in 188 s ([timings](INSTALL.md#ace-step-status)) |
+| Overlay: bar-aligned loop, ACE-Step `cover` layer, beat-locked mix, WAV stems | ✅ unit tested; cover on turbo verified (8 s layer locked within 10 ms) |
+| Visualizer: live feed, controls, track list | ✅ |
+| Mixer knob, EQ, phantom-power and compressor state | ❌ The Q802USB is analog and doesn't report its knobs over USB. The `ControlEvent` path exists for future hardware or manual input only. |
+
+## Repository
+
+```
+.kiro/          Kiro steering, specs, custom agents, hooks, MCP config
+acestep/        ACE-Step 1.5 (git submodule → ace-step/ACE-Step-1.5, MIT)
+clap-plugin/    Rust: CLAP plugin (cdylib) + reanimate-feed.exe + 13 unit tests
+mcp-server/     TypeScript MCP server + 17 jest tests (PBT, DSP, pipe, end-to-end)
+visualizer/     Rust egui + wgpu dashboard
+output/         Generated MP3s and JSON sidecars
+```
+
+## Tests
+
+```powershell
+cd mcp-server; npm test          # 17 tests: PBT invariants, DSP, pipe server, simulate E2E
+cd clap-plugin; cargo test       # 13 tests: ring buffer, framing, chunker, C-ABI host
+```
+
+## Kiro features used
+
+Specs (requirements → design → tasks), steering (`architecture.md`, `resurrection-rules.md`), custom agents (`hardware-bridge-architect`, `ai-music-integrator`), hooks (type-check on save, DEVPOST notes on task completion), and MCP (this server plus filesystem access to `docs/` and `output/`).
 
 ## Hardware
 
-- **Mixer:** Behringer Xenyx Q802USB
-  - 2-in / 2-out USB audio interface
-  - 16-bit / 48kHz
-  - 3-band EQ (80Hz low, 2.5kHz mid, 12kHz high)
-  - Phantom power, compressor, main/phones outputs
-- **DAW:** [transit](https://github.com/transit-audio/transit) — Rust, native ASIO, VST3/CLAP, Apache 2.0
-
-## Submission
-
-- **Contest:** Kiroween 2026 — Resurrection Category
-- **Deadline:** December 4, 2026 — 2:00 PM PT
-- **License:** Apache 2.0
+- **Behringer Xenyx Q802USB:** 8-input analog mixer with a built-in USB audio codec (16-bit / 48 kHz stereo). EQ: 80 Hz / 2.5 kHz / 12 kHz.
+- **Host:** any CLAP host (for example [transit](https://github.com/transit-audio/transit), Bitwig, REAPER), or no DAW at all with `reanimate-feed --device "USB Audio CODEC"`.

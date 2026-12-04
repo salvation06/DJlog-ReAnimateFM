@@ -1,11 +1,7 @@
 import type { PipelineManager } from '../process/PipelineManager.js';
-import type { SongGenerationAdapter } from '../adapters/SongGenerationAdapter.js';
 
-export async function handleStop(
-  pipeline: PipelineManager,
-  adapter: SongGenerationAdapter,
-): Promise<object> {
-  pipeline.stop();
-  await adapter.disconnect();
-  return { stopped: true };
+/** Cancels the in-flight capture/generation. The generator service (ACE-Step) stays warm. */
+export async function handleStop(pipeline: PipelineManager): Promise<object> {
+  const jobId = pipeline.cancel();
+  return { stopped: true, cancelledJobId: jobId };
 }

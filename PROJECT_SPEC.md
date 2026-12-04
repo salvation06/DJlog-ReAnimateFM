@@ -5,6 +5,8 @@
 > Built with Kiro IDE · DivaSwarm v7.4.0 · ACE-Step 1.5 · transit DAW · egui + wgpu  
 > License: Apache 2.0
 
+> **Status (2026-12-03 audit + rebuild):** the code reviewer, QA and skeptic agents audited the stubs, and every blocker was rebuilt and re-verified. See [§13 Build Status](#13-build-status) for evidence and [§15](#15-task-completion-status) for what remains. Claims in this document reflect **tested** behavior unless marked ⚠️.
+
 ---
 
 ## Table of Contents
@@ -49,18 +51,18 @@ A real-time **Rust visualizer** (built with egui + wgpu) renders the live signal
 │   • 2-channel XLR/TRS input                                         │
 │   • 16-bit / 48kHz / USB Audio Class 2                              │
 │   • 3-band EQ: 80Hz Low · 2.5kHz Mid · 12kHz High                 │
-│   • Phantom power · Compressor · Gain knobs                         │
+│   • Phantom power · Compressor · Gain knobs (analog — not on USB)   │
 └──────────────────────────┬──────────────────────────────────────────┘
                            │ USB (ASIO / WASAPI)
                            ▼
 ┌─────────────────────────────────────────────────────────────────────┐
 │                    TIER 1 — Hardware Ingestion (Rust)                │
 │                                                                     │
-│   transit DAW  (open-source, Apache 2.0)                           │
-│   └── reanimate-capture  CLAP plugin                                │
-│       • ASIO callback → lock-free SPSC ring buffer                  │
+│   reanimate-capture CLAP plugin (any CLAP host, e.g. transit)       │
+│     or reanimate-feed.exe (WASAPI via cpal, no DAW)                 │
+│       • audio callback → lock-free SPSC ring buffer                 │
 │       • Pipe writer thread drains ring buffer                       │
-│       • Writes PCM frames + JSON control events                     │
+│       • Pipe CLIENT, reconnects every 500 ms                        │
 │       • Named pipe: \\.\pipe\reanimatefm                           │
 └──────────────────────────┬──────────────────────────────────────────┘
                            │ Windows Named Pipe
@@ -69,34 +71,34 @@ A real-time **Rust visualizer** (built with egui + wgpu) renders the live signal
 ┌─────────────────────────────────────────────────────────────────────┐
 │                    TIER 2 — Signal Processing (Node.js / TS)         │
 │                                                                     │
-│   RealPipeReader  →  FrameBuffer (4s sliding window)               │
+│   RealPipeReader (pipe SERVER) → LiveAnalyzer + 4 s FrameBuffer    │
 │   RealFeatureExtractor:                                             │
 │   • RMS level (dBFS)        • BPM via onset autocorrelation        │
 │   • Dominant pitch (Hz)     • 3-band energy (normalized 0–1)       │
-│   • Mixer knob / EQ state snapshot                                  │
+│   • MixerState snapshot (defaults; Q802USB has no digital knobs)   │
 │   PromptBuilder:                                                    │
 │   • Derives style hints from signal analysis                        │
 │   • Assembles English text prompt                                   │
-│   • Embeds 4-second WAV clip as base64                             │
+│   • Attaches the 4-second capture as a WAV reference clip          │
 └──────────────────────────┬──────────────────────────────────────────┘
                            │ SongGenerationPrompt (JSON)
                            ▼
 ┌─────────────────────────────────────────────────────────────────────┐
 │                    TIER 3 — AI Generation (Node.js / Python)         │
 │                                                                     │
-│   AceStepAdapter → ACE-Step 1.5 REST API (localhost:8001)          │
-│   • POST /generate  { prompt, audio_reference, duration, tags }    │
-│   • Poll GET /status/{job_id} every 5 seconds                      │
-│   • Download audio on completion                                    │
-│   FfmpegMp3Encoder → 320kbps stereo MP3                            │
+│   AceStepAdapter → ACE-Step 1.5 REST API (ACESTEP_URL)             │
+│   • POST /release_task (multipart, ref_audio = capture WAV)        │
+│   • Poll POST /query_result every 5 s (0 run / 1 ok / 2 fail)      │
+│   • GET /v1/audio?path=… on completion                             │
+│   FfmpegMp3Encoder (bundled ffmpeg) → 320 kbps stereo MP3          │
 │   ArtifactStore  → output/artifacts/{jobId}.mp3                    │
 └──────────────────────────┬──────────────────────────────────────────┘
-                           │ MCP stdio / SSE  (port 3721)
+                           │ MCP stdio  ·  HTTP feed 127.0.0.1:3722
                            ▼
 ┌─────────────────────────────────────────────────────────────────────┐
 │                    OUTPUT LAYER                                      │
 │                                                                     │
-│   Kiro IDE  — reanimatefm/* MCP tools                              │
+│   Kiro IDE  — reanimatefm_* MCP tools                              │
 │   Rust Visualizer  — egui + wgpu dashboard (port 3722)             │
 │   output/artifacts/{jobId}.mp3  — final MP3 file                   │
 └─────────────────────────────────────────────────────────────────────┘
@@ -114,44 +116,51 @@ Step 1  ────────────────────────
   Microphone, instrument, or playback — anything into the mixer.
 
 Step 2  ──────────────────────────────────────────────────────────────
-  transit DAW (Rust) receives 16-bit / 48kHz stereo PCM via ASIO.
-  The reanimate-capture CLAP plugin's process() callback fires
-  for every audio buffer (512 frames ≈ 10.7ms at 48kHz).
+  The mixer's USB codec delivers 16-bit / 48 kHz stereo to Windows.
+  Either (a) a CLAP host (transit, Bitwig, REAPER…) runs the
+  reanimate-capture plugin, whose process() callback receives each
+  host buffer (any size), or (b) reanimate-feed.exe captures the
+  device directly via WASAPI (cpal) — no DAW needed.
 
 Step 3  ──────────────────────────────────────────────────────────────
-  [ASIO callback — zero alloc, no syscalls]
-  Plugin pushes each PcmFrame into a lock-free SPSC ring buffer.
-  Knob / EQ changes become ControlEvent structs in a side channel.
+  [Audio callback — zero alloc, no syscalls, no locks]
+  A FrameAccumulator re-chunks host buffers into exact 512-frame
+  stereo PcmFrames and pushes them into a lock-free SPSC ring buffer.
 
 Step 4  ──────────────────────────────────────────────────────────────
-  [Pipe writer thread — separate from ASIO]
-  Thread drains the ring buffer and writes each frame to the
-  Windows named pipe using the 8-byte framing protocol:
+  [Pipe writer thread — separate from the audio thread]
+  Connects to \\.\pipe\reanimatefm as a CLIENT (retry every 500 ms,
+  reconnects after breaks), stamps wall-clock timestamp_ms and writes
+  each frame with the 8-byte framing protocol:
     magic(4) | type(1) | length(3) | payload(N)
 
 Step 5  ──────────────────────────────────────────────────────────────
-  RealPipeReader (Node.js) reads from \\.\pipe\reanimatefm.
-  It parses the 8-byte header, validates magic bytes, and
-  re-syncs if a partial write occurred (rescan for magic).
+  RealPipeReader (Node.js) is the pipe SERVER (net.Server.listen).
+  It parses headers, validates magic + max length, re-syncs on
+  corruption, and keeps a bounded queue (~20 s).
 
 Step 6  ──────────────────────────────────────────────────────────────
-  PipeMessage is dispatched:
-  • PcmFrame  →  FrameBuffer.append()
-  • ControlEvent  →  PipelineManager.applyControlEvent()
-                     (updates live MixerState)
+  PipelineManager's always-on monitor loop dispatches messages:
+  • PcmFrame  →  LiveAnalyzer (visualizer feed, every ~100 ms)
+               →  FrameBuffer  (only while a capture is requested)
+  • ControlEvent  →  MixerState
 
 Step 7  ──────────────────────────────────────────────────────────────
-  FrameBuffer accumulates frames in a sliding 4-second window
-  (192,000 stereo samples at 48kHz). When isFull() returns true,
-  the pipeline triggers generation.
+  reanimatefm_start (or the dashboard's Generate button) clears the
+  FrameBuffer and captures the next 4 s of fresh audio (192,000
+  stereo frames). No audio within 30 s → the job fails with a clear
+  "is the capture client connected?" message.
 
 Step 8  ──────────────────────────────────────────────────────────────
   RealFeatureExtractor.extract(frames, mixerState):
   • Converts stereo PCM → mono float32
   • Computes RMS dBFS
-  • Estimates BPM via half-wave rectified onset autocorrelation
-  • Estimates dominant pitch via YIN-lite autocorrelation
-  • Computes 3-band DFT energy (80Hz, 2.5kHz, 12kHz)
+  • Estimates BPM: 10 ms RMS envelope → onset strength →
+    autocorrelation over 60–200 BPM with an octave (half-lag) check;
+    silence / steady tones → 0 (no fake tempo)
+  • Estimates pitch: YIN (CMND, threshold 0.2), median of 16 windows
+  • Computes 3-band FFT energy: 20–250 Hz (80 Hz shelf),
+    250 Hz–6 kHz (2.5 kHz peak), 6–20 kHz (12 kHz shelf)
   • Clamps all values to defined ranges — no NaN, no Infinity
   Returns: AnalogSignalFrame
 
@@ -166,42 +175,41 @@ Step 9  ────────────────────────
   Returns: SongGenerationPrompt (Zod-validated)
 
 Step 10 ──────────────────────────────────────────────────────────────
-  AceStepAdapter.connect() ensures ACE-Step process is running.
-  If not, spawns: uv run acestep-api  (localhost:8001)
-  Health-checks with GET /health (3 retries, 2s timeout each).
+  AceStepAdapter.connect(): GET /health must answer as
+  "ACE-Step API" (a foreign service on the port is reported, not
+  mistaken for ACE-Step). If absent it spawns `uv run acestep-api
+  --host … --port …` in acestep/ (LLM disabled by default) and waits
+  up to ACESTEP_START_TIMEOUT_MS (default 15 min, first model load).
 
 Step 11 ──────────────────────────────────────────────────────────────
-  AceStepAdapter.generate(prompt):
-  POST http://localhost:8001/generate
-  Body: { prompt, audio_reference, duration: 30, tags }
-  Returns: { job_id }
-  ArtifactStore creates AudioTrackArtifact  status: "queued"
+  POST /release_task (multipart): prompt (style hints), lyrics
+  "[Instrumental]", audio_duration, bpm, inference_steps, task_type
+  text2music, ref_audio = the 4 s capture WAV.
+  → { data: { task_id, status: "queued", queue_position } }
 
 Step 12 ──────────────────────────────────────────────────────────────
-  JobRunner polls GET /status/{job_id} every 5 seconds.
-  status transitions: queued → generating → ready (or failed)
-  Timeout: 10 minutes.
+  JobRunner polls POST /query_result { task_id_list: [id] } every 5 s.
+  status 0 = running, 1 = succeeded, 2 = failed; transient network
+  errors are retried (5x). Timeout ACESTEP_JOB_TIMEOUT_MS (30 min).
 
 Step 13 ──────────────────────────────────────────────────────────────
-  On "ready": AceStepAdapter.downloadResult(job_id)
-  Downloads raw audio bytes from the ACE-Step server.
+  On success, result[].file holds "/v1/audio?path=…"; the adapter
+  downloads it (Bearer ACESTEP_API_KEY if configured).
 
 Step 14 ──────────────────────────────────────────────────────────────
-  FfmpegMp3Encoder.encode(wavBuffer, outputPath):
-  • Writes WAV to temp file
-  • Runs ffmpeg: -acodec libmp3lame -ab 320k -ac 2 -ar 48000
-  • Writes output/artifacts/{jobId}.mp3
-  • Cleans up temp file
+  FfmpegMp3Encoder (bundled ffmpeg-static, or FFMPEG_PATH):
+  -acodec libmp3lame -ab 320k -ac 2 -ar 48000 → {jobId}.mp3.part
+  then an atomic rename to output/artifacts/{jobId}.mp3
 
 Step 15 ──────────────────────────────────────────────────────────────
-  ArtifactStore.update(jobId, { status: "ready", mp3Path, ... })
-  MCP server: reanimatefm/status now returns the complete artifact.
-  reanimatefm/download returns the MP3 as base64.
+  Only now is the artifact marked "ready" (duration measured from
+  the audio), and a {jobId}.json sidecar is written so the list
+  survives restarts. reanimatefm_download returns base64.
 
 Step 16 ──────────────────────────────────────────────────────────────
-  Rust Visualizer polls GET /visualizer/latest every 100ms.
-  Dashboard updates: VU meter, waveform, EQ bars, job status,
-  artifact list — all rendered live via egui + wgpu.
+  The visualizer polls GET 127.0.0.1:3722/visualizer/latest every
+  100 ms (live VU, waveform, EQ, BPM, pitch, capture/job state) and
+  /visualizer/artifacts every second.
 ```
 
 ---
@@ -264,19 +272,20 @@ The architecture enforces strict boundary separation. No tier may import from a 
 
 ## 5. Component Reference
 
-### 5.1 reanimate-capture (Rust CLAP Plugin)
+### 5.1 reanimate-capture (Rust: CLAP plugin + standalone feed)
 
 | File | Purpose |
 |---|---|
-| `src/lib.rs` | Plugin entry point, wire protocol constants (`PIPE_MAGIC`, `PIPE_TYPE_PCM`, `PIPE_TYPE_CONTROL`) |
-| `src/audio_source.rs` | `AudioSource` trait — mockable interface for all audio capture |
-| `src/ring_buffer.rs` | Lock-free SPSC ring buffer — isolates ASIO callback from pipe writes |
-| `src/xenyx_source.rs` | ASIO callback handler — pushes to ring buffer, spawns pipe writer thread |
-| `src/mock_source.rs` | Deterministic 440Hz sine tone generator for simulate mode |
-| `src/pipe_writer.rs` | 8-byte framing protocol writer — `write_pcm_frame()` + `write_control_event()` |
-| `src/control_events.rs` | `ControlEvent` and `ControlKind` types with serde_json serialization |
+| `src/clap_entry.rs` | `#[no_mangle] clap_entry`, plugin factory, descriptor `fm.reanimate.capture`, full plugin vtable, audio-ports extension (stereo in/out) |
+| `src/xenyx_source.rs` | Plugin engine: activate/deactivate (spawns/joins writer), `process_stereo()` — real-time safe |
+| `src/chunker.rs` | `FrameAccumulator` — any host block size → exact 512-frame PcmFrames, no allocation |
+| `src/ring_buffer.rs` | Lock-free SPSC ring buffer (heap storage) between audio thread and writer thread |
+| `src/pipe_writer.rs` | Framing encoders + writer thread: pipe client, 500 ms reconnect, rate-limited logs |
+| `src/control_events.rs` | `ControlEvent` (PascalCase `kind`, `timestampMs`) |
+| `src/mock_source.rs` | 220 Hz tone + 120 BPM kick test signal |
+| `src/bin/reanimate-feed.rs` | Standalone client: `--mock`, `--wav <file>`, `--device <name>` (WASAPI via cpal), `--list-devices`, `--pipe` |
 
-**Key design decision:** The ASIO callback is real-time and runs at interrupt priority. No syscalls (including pipe writes) are allowed inside it. The `SpscRingBuffer` lets the callback push frames in nanoseconds while a separate thread handles the actual pipe I/O. This was flagged by the DivaSwarm Skeptic as a P0 issue and implemented as the first fix.
+**Key design decision:** the audio callback never allocates, locks, or makes syscalls; the SPSC ring buffer hands frames to a separate writer thread. The DLL exports exactly one symbol, `clap_entry` (verified with a PE export reader). ⚠️ Verified with a C-ABI host test, not yet inside a commercial DAW.
 
 ### 5.2 reanimatefm-mcp-server (Node.js / TypeScript)
 
@@ -293,12 +302,14 @@ The architecture enforces strict boundary separation. No tier may import from a 
 | File | Purpose |
 |---|---|
 | `PipeReader.ts` | Interface + type guards (`isPcmFrame`, `isControlEvent`) |
-| `RealPipeReader.ts` | Named pipe client, 8-byte frame parser, magic re-sync on corruption |
-| `MockPipeReader.ts` | Synthetic stereo sine tone, 10ms delivery cadence |
+| `RealPipeReader.ts` | Named-pipe **server**, 8-byte frame parser, magic + max-length re-sync, bounded queue, reconnect-safe |
+| `MockPipeReader.ts` | Wall-clock-paced 120 BPM test signal (A4 tone + kick + hats) |
+| `dsp.ts` | FFT, band energy, onset-autocorrelation BPM, YIN pitch, RMS, waveform |
+| `LiveAnalyzer.ts` | 4 s ring; live features every 100 ms for the visualizer |
 | `FrameBuffer.ts` | Sliding window buffer — `append()`, `isFull()`, `flatten()` to Int16Array |
 | `FeatureExtractor.ts` | Interface |
-| `RealFeatureExtractor.ts` | RMS dBFS, BPM autocorrelation, YIN pitch, DFT band energy |
-| `MockFeatureExtractor.ts` | Returns hardcoded `AnalogSignalFrame` instantly |
+| `RealFeatureExtractor.ts` | Per-job features via `dsp.ts` (used in **both** modes) |
+| `MockFeatureExtractor.ts` | Hardcoded frame (opt-in: `REANIMATEFM_MOCK_FEATURES=true`) |
 | `PromptBuilder.ts` | Signal features → style hints → English prompt + base64 WAV clip |
 
 **Adapters layer** (`src/adapters/`)
@@ -306,37 +317,41 @@ The architecture enforces strict boundary separation. No tier may import from a 
 | File | Purpose |
 |---|---|
 | `SongGenerationAdapter.ts` | Interface — `connect`, `generate`, `pollStatus`, `downloadResult`, `disconnect` |
-| `AceStepAdapter.ts` | ACE-Step 1.5 REST client + child process manager (spawn → health-check → restart) |
-| `MockSongGenerationAdapter.ts` | Returns silence WAV in <100ms, no network |
+| `AceStepAdapter.ts` | ACE-Step 1.5 client (`/release_task`, `/query_result`, `/v1/audio`, multipart reference clip) + process manager (spawn in `acestep/`, health identity check, Windows tree-kill) |
+| `MockSongGenerationAdapter.ts` | **Procedural synth (not AI)**: 30 s track whose tempo/key/mix follow the extracted features |
 
 **Output layer** (`src/output/`)
 
 | File | Purpose |
 |---|---|
 | `Mp3Encoder.ts` | Interface |
-| `FfmpegMp3Encoder.ts` | fluent-ffmpeg wrapper — 320kbps stereo, WAV→MP3 |
-| `ArtifactStore.ts` | In-memory + filesystem artifact registry — `create`, `update`, `get`, `list` |
+| `FfmpegMp3Encoder.ts` | fluent-ffmpeg + bundled ffmpeg-static — any audio → 320 kbps MP3, atomic publish |
+| `VisualizerServer.ts` | HTTP feed on 127.0.0.1:3722 + guarded `POST /control/start|stop` |
+| `ArtifactStore.ts` | Artifact registry with `{jobId}.json` sidecars (survives restarts) |
 | `JobRunner.ts` | Orchestrates Tier 2→3 — extracts features, builds prompt, calls adapter, encodes MP3 |
 
 **Process layer** (`src/process/`)
 
 | File | Purpose |
 |---|---|
-| `PipelineManager.ts` | Main read loop — dispatches PcmFrames to buffer, ControlEvents to MixerState, triggers JobRunner |
+| `PipelineManager.ts` | Always-on monitor loop (never spins), capture requests, one job at a time, cancel, capture timeout |
 | `ServiceFactory.ts` | Wires all services — real vs mock selected by `config.mode` |
 
 **Handlers** (`src/handlers/`)
 
 | File | MCP Tool |
 |---|---|
-| `start.ts` | `reanimatefm/start` |
-| `stop.ts` | `reanimatefm/stop` |
-| `status.ts` | `reanimatefm/status` |
-| `list.ts` | `reanimatefm/list` |
-| `download.ts` | `reanimatefm/download` |
+| `start.ts` | `reanimatefm_start` |
+| `stop.ts` | `reanimatefm_stop` |
+| `status.ts` | `reanimatefm_status` |
+| `list.ts` | `reanimatefm_list` |
+| `download.ts` | `reanimatefm_download` |
+| `server.ts` (inline) | `reanimatefm_live` |
+
+`src/demo.ts`: standalone mode (no MCP client) for driving the dashboard's Generate/Stop buttons.
 
 **Server** (`src/server.ts`, `src/index.ts`)  
-Registers all tools with the `McpServer` from `@modelcontextprotocol/sdk`. Exposes via stdio transport for Kiro IDE.
+Registers all tools with the `McpServer` from `@modelcontextprotocol/sdk`. Exposes them over stdio for Kiro IDE. **All logging goes to stderr**: stdout carries only JSON-RPC (verified: 0 non-JSON lines).
 
 ### 5.3 reanimatefm-visualizer (Rust, egui + wgpu)
 
@@ -344,8 +359,8 @@ Registers all tools with the `McpServer` from `@modelcontextprotocol/sdk`. Expos
 |---|---|
 | `src/main.rs` | eframe bootstrap — 960×640 window, wgpu renderer, 20fps repaint |
 | `src/audio/mod.rs` | `VisualizerFrame`, `VisualizerState` (rolling history), `ArtifactSummary` |
-| `src/ipc/mod.rs` | `VisualizerPoller` — HTTP poll `localhost:3722/visualizer/latest` every 100ms |
-| `src/ui/mod.rs` | Full dashboard: VU meter · waveform strip · EQ bars · RMS history · job panel · artifact list |
+| `src/ipc/mod.rs` | `VisualizerPoller`: polls `/visualizer/latest` (100 ms) and `/visualizer/artifacts` (1 s), and sends Generate/Stop commands |
+| `src/ui/mod.rs` | Dashboard (forced dark theme): VU · waveform · EQ bars · BPM/pitch · Generate/Stop · job panel with capture progress · track cards with ▶ Play |
 
 **Dashboard panels:**
 - **VU Meter** — vertical bar colored green/yellow/red based on dBFS level
@@ -359,13 +374,13 @@ Registers all tools with the `McpServer` from `@modelcontextprotocol/sdk`. Expos
 
 | Property | Value |
 |---|---|
-| Location | `acestep/` (git clone of `github.com/ace-step/ACE-Step-1.5`) |
+| Location | `acestep/` (vendored uv project, `github.com/ace-step/ACE-Step-1.5`) |
 | License | MIT |
-| Start command | `.\acestep\start_api_server.bat` or `uv run acestep-api` |
-| API port | `localhost:8001` |
-| Key capability | Audio-to-audio generation — accepts a WAV reference clip + text prompt |
-| GPU requirement | 4GB+ VRAM (CUDA 12.8) for fast generation; CPU fallback available |
-| Model download | Automatic on first run (~2–10 GB) |
+| Start command | auto-spawned by the adapter: `uv run acestep-api --host 127.0.0.1 --port <from ACESTEP_URL>` (cwd `acestep/`) |
+| API | `POST /release_task`, `POST /query_result`, `GET /v1/audio?path=`, `GET /health` |
+| Reference audio | 4 s capture WAV sent as multipart `ref_audio` |
+| Hardware | CUDA GPU recommended. CPU-only measurements: see INSTALL.md → *ACE-Step status* |
+| Port note | On the dev machine, 8001 is taken by another service; use `ACESTEP_URL=http://127.0.0.1:8011` |
 
 ---
 
@@ -568,7 +583,7 @@ Byte offset   Size     Field
 
 **PCM Payload** (type `0x00`, length = 2064 bytes):
 ```
-Bytes  0–7    timestamp_ns  (big-endian u64)
+Bytes  0–7    timestamp_ms  (big-endian u64, UNIX wall clock, stamped by the writer thread)
 Bytes  8–15   sequence      (big-endian u64)
 Bytes  16–2063  samples     (1024 × i16 big-endian, stereo interleaved)
 ```
@@ -576,28 +591,34 @@ Bytes  16–2063  samples     (1024 × i16 big-endian, stereo interleaved)
 **Control Payload** (type `0x01`, variable length):  
 UTF-8 JSON encoding of `ControlEvent`.
 
-**Resync:** If the Node.js reader encounters bytes at the start of a frame that do not match the magic value, it scans forward in the buffer for the next occurrence of `0x52 0x45 0x4E 0x4D` before attempting to parse again. This handles partial writes and reconnection without crashing.
+**Roles:** the Node server creates the pipe and listens. The plugin or feed connects as a client and reconnects every 500 ms.
+
+**Resync:** If the Node.js reader encounters bytes at the start of a frame that do not match the magic value (or that declare a payload over 64 KB), it scans forward in the buffer for the next occurrence of `0x52 0x45 0x4E 0x4D` before attempting to parse again. This handles partial writes and reconnection without crashing.
 
 ---
 
 ## 9. MCP Tool Surface
 
-These are the five tools the server exposes to Kiro IDE and any MCP-compatible client.
+Six tools. The names use `_` because MCP clients reject `/` in tool names.
 
 | Tool | Input | Output | Description |
 |---|---|---|---|
-| `reanimatefm/start` | `{}` | `AudioTrackArtifact` | Begin pipeline — connects to pipe, starts ACE-Step, returns queued artifact |
-| `reanimatefm/stop` | `{}` | `{ stopped: boolean }` | Halt capture, finish in-flight generation |
-| `reanimatefm/status` | `{ jobId: string }` | `AudioTrackArtifact` | Current state of a generation job |
-| `reanimatefm/list` | `{ limit?: number }` | `{ artifacts: AudioTrackArtifact[] }` | All artifacts, reverse chronological |
-| `reanimatefm/download` | `{ jobId: string }` | `{ jobId, mp3Base64, filename, sizeBytes }` | MP3 file as base64 (only when status is `ready`) |
+| `reanimatefm_start` | `{}` | `{ jobId, status: "capturing" }` | Capture the next 4 s, then generate. Refused while another job is in progress |
+| `reanimatefm_stop` | `{}` | `{ stopped, cancelledJobId }` | Cancel the in-flight capture or generation (ACE-Step stays warm) |
+| `reanimatefm_status` | `{ jobId?: string }` | `AudioTrackArtifact` | Job state including features, prompt, engine, and progress message. Defaults to the latest job |
+| `reanimatefm_list` | `{ limit?: number }` | `{ artifacts: AudioTrackArtifact[] }` | Newest first, persisted across restarts |
+| `reanimatefm_download` | `{ jobId: string }` | `{ jobId, mp3Base64, filename, sizeBytes }` | MP3 as base64 (only when `ready`) |
+| `reanimatefm_live` | `{}` | `VisualizerFrame` (no waveform) | Live level / BPM / pitch / bands / capture connection |
 
-**Transport:** stdio (default for Kiro IDE) — the MCP server reads JSON-RPC from stdin and writes to stdout.
+Job lifecycle: `capturing → queued → generating → ready | failed`.
 
-**Visualizer endpoints** (HTTP, port 3722):
+**Visualizer HTTP feed** (127.0.0.1:3722, a separate channel from MCP):
 ```
-GET /visualizer/latest    →  VisualizerFrame (current signal snapshot)
-GET /visualizer/artifacts →  ArtifactSummary[]
+GET  /visualizer/latest      → VisualizerFrame
+GET  /visualizer/artifacts   → ArtifactSummary[]
+GET  /artifacts/{jobId}.mp3  → audio/mpeg
+POST /control/start | /control/stop   (header X-ReAnimate: 1, so browsers can't trigger it cross-origin)
+GET  /health
 ```
 
 ---
@@ -631,40 +652,26 @@ The Rust visualizer (`visualizer/`) is a standalone native window application. I
 ```
 
 **Components:**
-- **Top bar** — connection status (green ● LIVE / red ● OFFLINE), current BPM
-- **VU Meter** — vertical bar, green < 70% · yellow 70–90% · red > 90% of -96dBFS range
+- **Top bar** — server/capture state (● LIVE · SIMULATE|REAL / ● NO AUDIO / ● SERVER OFFLINE), BPM, pitch
+- **Controls** — ⏺ Generate / ■ Stop (POST /control/*), job panel with capture progress bar
+- **VU Meter** — −60…0 dBFS; green < −18 · yellow < −6 · red above
 - **Waveform strip** — egui_plot Line, last 512 samples, cyan (#64C8FF)
 - **EQ bars** — BarChart: Low (red), Mid (green), High (blue), normalized 0–1
 - **RMS history** — 5-second rolling Line, orange (#FFB432)
 - **Job status** — bordered panel with colored status text
-- **Artifact scroll** — horizontal scroll of MP3 cards, bottom panel
+- **Artifact scroll** — MP3 cards (status, duration, BPM, engine, ▶ Play opens the file)
 
 ---
 
 ## 11. Run Modes
 
-### Simulate Mode
-```
-REANIMATEFM_MODE=simulate
-```
-All three tiers use mock implementations:
-- `MockPipeReader` generates a 440Hz stereo sine tone
-- `MockFeatureExtractor` returns a hardcoded `AnalogSignalFrame`
-- `MockSongGenerationAdapter` returns a 1-second silence WAV in <100ms
+| Mode | Input | Features | Generator | Command |
+|---|---|---|---|---|
+| **simulate** | `MockPipeReader`: synthetic 120 BPM signal | real DSP | `simulate-synth` procedural synth (**not AI**) | `npm run demo` (dashboard) / `npm run simulate` (MCP) |
+| **real** | named pipe ← CLAP plugin or `reanimate-feed` | real DSP | ACE-Step 1.5 | `npm run demo:real` / `npm start` |
+| **real + mock generator** | named pipe | real DSP | procedural synth | `REANIMATEFM_GENERATOR=mock` |
 
-The full pipeline runs end-to-end producing a real MP3 in `output/artifacts/`.  
-**No hardware, no GPU, no API key required.**
-
-### Real Mode
-```
-REANIMATEFM_MODE=real  (default)
-```
-All three tiers use real implementations:
-- `RealPipeReader` connects to `\\.\pipe\reanimatefm`
-- `RealFeatureExtractor` computes actual audio features
-- `AceStepAdapter` calls ACE-Step 1.5 on `localhost:8001`
-
-Requires: transit DAW running with the CLAP plugin loaded, Behringer Xenyx Q802USB connected, ACE-Step started.
+No hardware? `reanimate-feed --mock` (or `--wav file.wav`) feeds the real pipe path. `--device "USB Audio CODEC"` captures the Q802USB directly without a DAW.
 
 ---
 
@@ -673,25 +680,42 @@ Requires: transit DAW running with the CLAP plugin loaded, Behringer Xenyx Q802U
 | Variable | Default | Description |
 |---|---|---|
 | `REANIMATEFM_MODE` | `real` | `simulate` or `real` |
-| `ACESTEP_URL` | `http://localhost:8001` | ACE-Step API server base URL |
-| `ACESTEP_CMD` | `uv run acestep-api` | Command to start ACE-Step (auto-managed by `AceStepAdapter`) |
-| `REANIMATEFM_PIPE` | `\\.\pipe\reanimatefm` | Windows named pipe path |
-| `OUTPUT_DIR` | `./output/artifacts` | MP3 output directory |
-| `MCP_PORT` | `3721` | MCP SSE transport port |
-| `VIZ_PORT` | `3722` | Visualizer HTTP feed port |
+| `REANIMATEFM_GENERATOR` | `mock` in simulate, `acestep` in real | Override the generator |
+| `REANIMATEFM_MOCK_FEATURES` | `false` | Use the hardcoded feature frame |
+| `REANIMATEFM_PIPE` | `\\.\pipe\reanimatefm` | Named pipe path |
+| `ACESTEP_URL` | `http://127.0.0.1:8001` | ACE-Step base URL (the port is also passed to the spawned server) |
+| `ACESTEP_CMD` | `uv run acestep-api` | Start command (run in `ACESTEP_DIR`) |
+| `ACESTEP_DIR` | `acestep` (repo-relative) | ACE-Step uv project |
+| `ACESTEP_API_KEY` | — | Bearer token if ACE-Step runs with an API key |
+| `ACESTEP_START_TIMEOUT_MS` | `900000` | Max wait for ACE-Step health on spawn |
+| `ACESTEP_JOB_TIMEOUT_MS` | `1800000` | Max generation time |
+| `ACESTEP_STEPS` | `8` | Diffusion inference steps |
+| `ACESTEP_USE_REFERENCE` | `true` | Upload the 4 s capture as `ref_audio` |
+| `ACESTEP_INIT_LLM` | `false` (when spawned) | Load ACE-Step's 5 Hz LM |
+| `GENERATION_SECONDS` | `30` | Generated track length |
+| `CAPTURE_TIMEOUT_MS` | `30000` | Fail a capture that gets no audio |
+| `OUTPUT_DIR` | `output/artifacts` (repo-relative) | MP3 and sidecar output |
+| `VIZ_PORT` | `3722` | Visualizer HTTP feed (127.0.0.1 only) |
+| `FFMPEG_PATH` | bundled `ffmpeg-static` | ffmpeg override |
+| `REANIMATEFM_VIZ_URL` (visualizer) | `http://127.0.0.1:3722` | Feed URL for the Rust dashboard |
 
 ---
 
 ## 13. Build Status
 
-| Component | Command | Result | Notes |
-|---|---|---|---|
-| MCP Server deps | `npm install --legacy-peer-deps` | ✅ 383 packages | |
-| TypeScript | `tsc --noEmit` | ✅ Zero errors | Fixed TS2589 via `LooseMcpServer` cast |
-| CLAP Plugin | `cargo build` | ✅ PASS | 1 dead_code warning (harmless) |
-| Visualizer | `cargo build` | ✅ PASS | 3 dead_code warnings (harmless) |
-| ACE-Step deps | `uv sync` | ✅ Complete | PyTorch CUDA 12.8 downloaded |
-| GPU | — | ⚠️ Intel Iris only | No CUDA GPU — simulate mode is demo path |
+Verified 2026-12-03 on the dev machine (Windows 10, Node 24, Intel Iris, no CUDA).
+
+| Check | Result |
+|---|---|
+| `tsc --noEmit` | ✅ 0 errors |
+| `npm test` (jest) | ✅ **17/17**: PBT-1 bounds, PBT-2 prompt, DSP (silence → 0 BPM, 440/110 Hz pitch, bands, 120 BPM with no octave error), pipe server (split frames, garbage resync, reconnect, no spin), simulate E2E (capture → MP3 → HTTP feed, stop/cancel) |
+| `cargo test` (clap-plugin) | ✅ **13/13**: ring buffer, framing bytes, chunker, control JSON, C-ABI host drive |
+| `cargo build --release` (plugin, visualizer) | ✅ 0 warnings |
+| DLL exports | ✅ exactly `clap_entry` |
+| MCP stdio | ✅ 6 tools, start → ready in ~10 s, 0 non-JSON stdout lines, clean exit on stdin close |
+| Real mode over the pipe | ✅ `reanimate-feed --mock` → server → 30 s MP3 in 8.3 s, disconnect detected |
+| `reanimate-feed --device` | ✅ 93–95 frames/s from a laptop mic (WASAPI). ⚠️ Q802USB not yet connected |
+| ACE-Step 1.5 on CPU | ✅ Real pipeline (feed → pipe → features → ACE-Step → MP3), 10 s track at 4 steps in **188 s**; 30 s at 8 steps ≈ 6 min (ACE-Step alone) |
 
 ---
 
@@ -731,23 +755,18 @@ Loaded from `github.com/salvation06/DivaSwarm` (MIT, v7.4.0). Ran `diva:` audit 
 
 ## 15. Task Completion Status
 
-| Phase | Tasks | Status |
-|---|---|---|
-| Phase 1 — Rust CLAP Plugin | T1.1–T1.7 | ✅ Stubs complete |
-| Phase 2 — MCP Server Types | T2.1–T2.7 | ✅ Complete |
-| Phase 3 — Mock Providers | T3.1–T3.4 | ✅ Complete |
-| Phase 4 — Feature Extraction | T4.1–T4.5 | ✅ Stubs + PBT harnesses complete |
-| Phase 5 — AI Adapter & Output | T5.1–T5.5 | ✅ Stubs complete |
-| Phase 6 — MCP Tool Surface | T6.1–T6.5 | ✅ Complete |
-| Phase 7 — Rust Visualizer | T7.1–T7.8 | ✅ Complete |
-| Phase 8 — Integration & Submit | T8.1–T8.5 | 🔄 In progress |
+| Phase | Status |
+|---|---|
+| 1 — Rust CLAP plugin | ✅ Real `clap_entry` plugin + `reanimate-feed`; ⚠️ not yet loaded in a commercial DAW |
+| 2 — MCP server types | ✅ |
+| 3 — Mock providers | ✅ Paced synthetic input, procedural synth generator |
+| 4 — Feature extraction | ✅ Rewritten (FFT / onset-ACF / YIN), tested |
+| 5 — AI adapter and output | ✅ Adapter rewritten against the real ACE-Step API; bundled ffmpeg |
+| 6 — MCP tool surface | ✅ 6 tools, stdio-clean |
+| 7 — Rust visualizer | ✅ Live feed, controls, track list |
+| 8 — Integration and submit | 🔄 T8.1 ✅ simulate MP3 · T8.2 ✅ visualizer live · T8.3–T8.5 (commit, DEVPOST, tag) pending owner sign-off |
 
-**Remaining before submission:**
-- T8.1 — End-to-end simulate mode test producing real MP3
-- T8.2 — Visualizer live connection verification
-- T8.3 — Final `.kiro/` commit check
-- T8.4 — `DEVPOST_NOTES.md` submission summary finalization
-- T8.5 — `v1.0.0` tag + GitHub release
+**Known limits:** no resampling (non-48 kHz hosts are streamed as-is with a warning), the Q802USB has no digital control surface (so no knob events), and ACE-Step speed on CPU is limited by the hardware.
 
 ---
 
