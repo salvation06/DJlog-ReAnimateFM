@@ -10,6 +10,15 @@ ReAnimate FM brings an analog mixer back to life as an AI instrument. Live audio
 
 ## Watch and listen
 
+### ★ Featured track — Creator's pick
+
+**The best recording to hear first.**
+
+**[▶ PLAY THE FEATURED TRACK](https://salvation06.github.io/DJlog-ReAnimateFM/#featured)** · [Download MP3](docs/media/reanimate-fm-featured-track.mp3)
+
+Then compare the original analog loop with its layered mix below.
+
+
 ![ReAnimate FM live visualizer: audio meters, waveform, EQ bands and animated vinyl](docs/media/reanimate-fm-live.gif)
 
 Recorded from the running **ReAnimate FM — Live Visualizer** with live audio input. The GIF is silent; listen to the recordings below.
@@ -19,7 +28,7 @@ Recorded from the running **ReAnimate FM — Live Visualizer** with live audio i
 | [▶ Play original loop](https://salvation06.github.io/DJlog-ReAnimateFM/#original) | [▶ Play finished mix](https://salvation06.github.io/DJlog-ReAnimateFM/#mix) |
 | [MP3](docs/media/reanimate-fm-original-loop.mp3) · [Original WAV](docs/media/reanimate-fm-original-loop.wav) | [MP3](docs/media/reanimate-fm-finished-mix.mp3) |
 
-The play buttons open the demo player with native audio controls. These are two versions of the same recording, so you can compare the captured loop with the layered result.
+The play buttons open the demo player with native audio controls. The original loop and finished mix are two versions of the same recording; the featured track above is a separate creator-selected highlight.
 
 <details>
 <summary>Hackathon project artwork</summary>
