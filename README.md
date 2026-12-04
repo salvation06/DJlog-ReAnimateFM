@@ -6,7 +6,25 @@
 
 > **Kiroween 2026 — Resurrection Category** · Apache 2.0
 
-ReAnimate FM brings an analog mixer back to life as an AI instrument. Live audio from a **Behringer Xenyx Q802USB** is captured, analyzed for tempo, pitch, level and EQ balance, and cut into a bar-aligned loop (16 s by default). **ACE-Step 1.5**, a local open-source music model, generates an AI layer from that loop. The layer is beat-locked and **mixed over your original audio**; it doesn't replace it. You get a full song MP3 plus the original and AI stems as WAVs. Everything is driven from **Kiro IDE** through a custom **MCP server**, with a live **Rust egui + wgpu dashboard**.
+## Old mixer. New musical life.
+
+**ReAnimate FM resurrects an analog mixer as an AI music partner. Play a riff, beat, or groove through the gear you already own, capture a loop, and generate a new musical layer over your performance. Your sound stays at the heart of the mix.**
+
+### The problem
+
+An older analog mixer can still sound great, but it cannot help you develop a musical idea. Turning a good jam into a layered track means recording, arranging, and finding the next part yourself. Meanwhile, generating an unrelated AI song can leave the performance that inspired it behind.
+
+### The answer
+
+**Keep the performance. Build on it.** ReAnimate FM captures your live audio, finds its tempo and musical features, and uses a local AI music model to generate a complementary layer. It aligns and mixes that layer with your original loop, giving you a song to play back plus separate stems to keep working with.
+
+### What gets resurrected?
+
+- **The hardware:** a Behringer Xenyx Q802USB gets a new creative role as the audio source for an AI-assisted music workflow.
+- **The idea:** a fleeting riff or groove becomes the foundation of a layered track you can hear, save, and develop.
+- **The musician's voice:** the original recording remains in the mix, alongside the generated layer.
+
+**Plug in → play → capture → reanimate.** Hear the creator's favorite result below, then compare an original loop with its finished mix.
 
 ## Watch and listen
 
@@ -36,6 +54,10 @@ The play buttons open the demo player with native audio controls. The original l
 ![ReAnimate FM — Live loops. AI layers. — Kiroween 2026](docs/media/reanimate-fm-devpost-thumbnail.png)
 
 </details>
+
+## How it works
+
+ReAnimate FM brings an analog mixer back to life as an AI instrument. Live audio from a **Behringer Xenyx Q802USB** is captured, analyzed for tempo, pitch, level and EQ balance, and cut into a bar-aligned loop (16 s by default). **ACE-Step 1.5**, a local open-source music model, generates an AI layer from that loop. The layer is beat-locked and **mixed over your original audio**; it doesn't replace it. You get a full song MP3 plus the original and AI stems as WAVs. Everything is driven from **Kiro IDE** through a custom **MCP server**, with a live **Rust egui + wgpu dashboard**.
 
 ## Signal flow
 
